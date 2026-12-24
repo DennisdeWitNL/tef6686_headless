@@ -1,0 +1,4 @@
+.tools/
+.pio/
+flash.bin
+__pycache__/

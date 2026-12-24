@@ -1,0 +1,179 @@
+#include <QCryptographicHash>
+#include <QSignalSpy>
+#include <QTcpServer>
+#include <QtTest>
+
+#include "Display.h"
+#include "Link.h"
+#include "Tuner.h"
+
+class TunerTest : public QObject {
+    Q_OBJECT
+private slots:
+    void signal() {
+        Tuner t;
+        QSignalSpy connected(&t, &Tuner::connected);
+        for (const char *line : {"OK", "T103600", "Ss40.5,9,12,236", "B1", "Y0"}) t.receive(line);
+        QCOMPARE(connected.count(), 1);
+        QCOMPARE(t.khz, 103600);
+        QVERIFY(t.stereo && t.mono && t.mute && !t.isAM());
+        QCOMPARE(t.dbf, 40.5);
+        QCOMPARE(t.wam, 9);
+        QCOMPARE(t.usn, 12);
+        QCOMPARE(t.bw, 236);
+    }
+    void displayData() {
+        Tuner t;
+        t.receive("$610,24,27,-2,54,625,236,0,1,0,0,0,1,1,0,0");
+        QVERIFY(t.hasMore);
+        QCOMPARE(t.more.level, 610);
+        QCOMPARE(t.more.offset, -2);
+        QCOMPARE(t.more.ims, 1);
+        Tuner bad;
+        bad.receive("$1,2,3");
+        bad.receive("$610,24,27,x,54,625,236,0,1,0,0,0,1,1,0,0");
+        QVERIFY(!bad.hasMore);
+    }
+    void rds() {
+        Tuner t;
+        for (const char *line : {"T103600", "P8368", "R0388E0CD484900", "R0389CDCD545A00", "R038ACDCD5A5A00", "R038BCDCD212100",
+                                 "R23805261646900", "R2381746F0D2000"}) t.receive(line);
+        QCOMPARE(t.pi, QString("8368"));
+        QVERIFY(t.piSure);
+        QCOMPARE(t.stationName(), QString("HITZZZ!!"));
+        QCOMPARE(t.pty, 28);
+        QCOMPARE(t.radioText(), QString("Radito"));
+        t.receive("R0388E0CD414130");                        // Blok D onbruikbaar: niets veranderen
+        QCOMPARE(t.stationName(), QString("HITZZZ!!"));
+        t.receive("T98000");
+        QVERIFY(t.pi.isEmpty() && t.stationName().isEmpty());
+    }
+    void clock() {                                           // 23-12-2026 21:35 UTC, een uur later hier
+        Tuner t;
+        const int day = 61397, b = 4 << 12 | day >> 15, c = (day << 1 | 21 >> 4) & 0xFFFF, d = (21 & 15) << 12 | 35 << 6 | 2;
+        t.receive(QString("R%1%2%3").arg(b, 4, 16, QChar('0')).arg(c, 4, 16, QChar('0')).arg(d, 4, 16, QChar('0')).toUpper().toLatin1() + "00");
+        QVERIFY(t.clockKnown());
+        QCOMPARE(t.clock().toString("yyyy-MM-dd HH:mm"), QString("2026-12-23 22:35"));
+    }
+    void scan() {
+        Tuner t;
+        QSignalSpy scanned(&t, &Tuner::scanned);
+        t.receive("U87500 = 12, 87600 = -3, 87700 = 55,");
+        QCOMPARE(scanned.count(), 1);
+        QCOMPARE(t.scan.size(), 3);
+        QCOMPARE(t.scan[1].level, -3);
+    }
+    void rubbish() {
+        Tuner t;
+        for (const char *line : {"", "T", "Tabc", "R12", "PZZZZ", "\xff\x01\x80", "$", "S", "U", "Ss1,2"}) t.receive(line);
+        QCOMPARE(t.khz, 0);
+        QVERIFY(!t.on && t.pi.isEmpty());
+    }
+    void login_data() {
+        QTest::addColumn<QString>("password");
+        QTest::addColumn<bool>("good");
+        QTest::newRow("goed") << "geheim" << true;
+        QTest::newRow("fout") << "anders" << false;
+    }
+    void login() {                                           // Aanmelden via het netwerk, zoals de firmware het doet
+        QFETCH(QString, password);
+        QFETCH(bool, good);
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QByteArray received;
+        connect(&server, &QTcpServer::newConnection, this, [&] {
+            QTcpSocket *s = server.nextPendingConnection();
+            s->write("abcdefghijklmnop\n");
+            connect(s, &QTcpSocket::readyRead, this, [&, s] {
+                const bool first = received.isEmpty();
+                received += s->readAll();
+                if (!first) return;
+                const QByteArray expected = QCryptographicHash::hash("abcdefghijklmnopgeheim", QCryptographicHash::Sha1).toHex();
+                s->write(received.trimmed() == expected ? "o1,0\nT98000\n" : "a0\n");
+            });
+        });
+        Link link;
+        QSignalSpy ready(&link, &Link::ready), line(&link, &Link::line), closed(&link, &Link::closed);
+        link.openNetwork("localhost", server.serverPort(), password);
+        if (good) {
+            QTRY_COMPARE(line.count(), 1);
+            QCOMPARE(ready.count(), 1);
+            link.close();
+            QTRY_VERIFY(received.endsWith("X\n"));
+            QCOMPARE(closed.count(), 0);
+        } else {
+            QTRY_COMPARE(closed.count(), 1);
+            QCOMPARE(ready.count(), 0);
+            QVERIFY(!link.isOpen());
+        }
+    }
+    void nobodyThere() {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const quint16 port = server.serverPort();
+        server.close();
+        Link link;
+        QSignalSpy closed(&link, &Link::closed);
+        link.openNetwork("localhost", port, "x");
+        QVERIFY(link.isOpen());
+        QTRY_COMPARE(closed.count(), 1);
+        QCOMPARE(closed[0][0].toString(), QString("Op dit adres luistert geen tuner"));
+        QVERIFY(!link.isOpen());
+        link.openNetwork("localhost", port, "x");            // Meteen weer sluiten mag ook
+        link.close();
+        QTest::qWait(50);
+        QCOMPARE(closed.count(), 1);
+    }
+    void modes() {                                           // Modulatie en afstemmen onder 1 kHz
+        Tuner t;
+        Display display(t);
+        QSignalSpy problem(&t, &Tuner::problem);
+        t.receive("OK");
+        t.receive("T98000");
+        t.receive("$610,24,27,-2,54,625,236,0,1,0,0,0,1,1,0,0");         // Oudere firmware
+        QCOMPARE(t.mode, Tuner::Unknown);
+        QVERIFY(!t.offers(Tuner::WFM));
+        t.receive("$610,24,27,-2,54,625,236,0,1,0,0,0,1,1,0,0,7,0");
+        QVERIFY(t.isFM() && t.offers(Tuner::WFM) && !t.offers(Tuner::USB));
+        QCOMPARE(t.frequencyText(), QString("98.00"));
+        t.receive("T648");
+        t.receive("$520,25,22,0,0,30,4,2,0,0,0,0,4,0,4,0,6,0");
+        QVERIFY(t.offers(Tuner::SAM) && !t.offers(Tuner::USB) && !t.canTuneFine());
+        t.receive("T14200");
+        t.receive("$429,8,24,1,0,30,3,3,0,0,0,0,5,0,4,0,1,50");
+        QVERIFY(t.offers(Tuner::PSK) && t.canTuneFine() && t.isAM());
+        QCOMPARE(t.frequencyText(), QString("14200.5"));
+        display.render(2);
+        t.receive("t1420170");
+        QCOMPARE(t.frequencyText(), QString("14201.7"));
+        t.receive("T145500");
+        t.receive("$350,23,25,2,0,30,8,4,0,0,0,0,6,0,4,0,3,0");
+        QVERIFY(t.isAir() && !t.isFM() && t.offers(Tuner::USB) && !t.offers(Tuner::PSK));
+        QCOMPARE(t.frequencyText(), QString("145.5000"));
+        t.receive("T118017");
+        t.receive("$350,23,25,2,0,30,8,4,0,0,0,0,6,0,4,0,0,0");
+        QCOMPARE(t.frequencyText(), QString("118.0167"));
+        display.render(2);
+        t.receive("$350,23,25,2,0,30,8,4,0,0,0,0,6,0,4,0,99,0");         // Onbekende modulatie
+        QCOMPARE(t.mode, Tuner::Unknown);
+        t.receive("m-1");
+        QCOMPARE(problem.count(), 1);
+    }
+    void drawing() {                                         // Elke toestand moet te tekenen zijn, op elke maat
+        Tuner t;
+        Display display(t);
+        display.setMessage("Geen verbinding");
+        QCOMPARE(display.render(2).size(), QSize(640, 480));
+        t.receive("OK");
+        t.receive("T103600");
+        t.receive("$297,120,90,5,59,520,236,0,0,1,0,0,1,1,0,0");
+        const QImage fm = display.render(4);
+        QCOMPARE(fm.pixelColor(20 * 4, 108 * 4), QColor(0, 255, 0));    // Begin van de signaalmeter
+        QCOMPARE(fm.pixelColor(186 * 4, 108 * 4), QColor(57, 60, 57));  // Einde: niet verlicht
+        t.receive("T747");
+        QVERIFY(display.render(1).size() == QSize(320, 240));
+    }
+};
+
+QTEST_MAIN(TunerTest)
+#include "tuner_test.moc"

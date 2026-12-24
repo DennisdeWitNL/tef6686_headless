@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TEF6686 virtueel display</title>
+<style>
+  :root { color-scheme: dark; --bg:#14171c; --panel:#1e232b; --line:#38404c; --text:#e8ebef; --dim:#a2acba; --accent:#ffe14a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 system-ui, sans-serif; }
+  main { max-width: 800px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; }
+  header, .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  h1 { font-size:17px; margin:0 auto 0 0; }
+  button, select, input { font:inherit; color:inherit; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:7px 12px; min-height:38px; }
+  button { cursor:pointer; } button:hover:enabled { border-color:var(--accent); }
+  button[aria-pressed=true] { background:var(--accent); color:#111; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  :disabled { opacity:.45; cursor:default; }
+  #status { color:var(--dim); width:100%; margin:0; }
+  #lcd { width:100%; aspect-ratio:4/3; display:block; background:#000; border:10px solid #2a3039; border-radius:12px; touch-action:none; }
+  fieldset { border:0; margin:0; padding:0; display:grid; gap:10px; min-width:0; }
+  label { display:inline-flex; gap:8px; align-items:center; color:var(--dim); }
+  #frequency { width:8em; }
+  #plot { width:100%; height:170px; background:#000; border:1px solid var(--line); border-radius:6px; cursor:crosshair; display:block; }
+  details { color:var(--dim); } pre { height:160px; overflow:auto; background:#000; padding:8px; border-radius:6px; margin:8px 0 0; font-size:12px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>TEF6686 virtueel display</h1>
+    <button id="sim">Simulator</button>
+    <button id="usb">Echte tuner via USB</button>
+    <button id="off" disabled>Verbreken</button>
+    <p id="status" role="status">Niet verbonden</p>
+  </header>
+  <canvas id="lcd" role="img" aria-label="Display van de tuner"></canvas>
+  <fieldset id="controls" disabled>
+    <div class="row">
+      <button data-seek="1">◀◀ Zoek</button>
+      <button data-step="-1" aria-label="Omlaag">◀</button>
+      <button data-step="1" aria-label="Omhoog">▶</button>
+      <label>Stap <select id="step"><option value="0">Automatisch</option><option value="1">10 / 1 kHz</option><option value="2">100 / 10 kHz</option><option value="3">1 MHz / 100 kHz</option><option value="4">10 / 1 MHz</option></select></label>
+      <button data-seek="2">Zoek ▶▶</button>
+      <form id="tune" class="row">
+        <label>Frequentie <input id="frequency" inputmode="decimal" placeholder="98,0"></label>
+        <select id="unit" aria-label="Eenheid"><option value="1000">MHz</option><option value="1">kHz</option></select>
+        <button>Stem af</button>
+      </form>
+    </div>
+    <div class="row">
+      <button data-band="0">FM</button><button data-band="1">AM</button>
+      <button id="mono" aria-pressed="false">Mono</button>
+      <button id="ims" aria-pressed="false" title="Onderdrukt storing door reflecties">iMS</button>
+      <button id="eq" aria-pressed="false" title="Kanaalequalizer">EQ</button>
+      <button id="mute" aria-pressed="false">Dempen</button>
+      <label>Volume <input id="volume" type="range" min="1" max="100" value="40"></label>
+      <label>Bandbreedte <select id="bandwidth"></select></label>
+    </div>
+    <div class="row">
+      <label>Modulatie <select id="modulation"></select></label>
+      <select id="range" aria-label="Bereik van de scan"><option value="87500-108000">FM-band: 87,5 – 108 MHz</option><option value="65000-74000">Oost-Europese FM: 65 – 74 MHz</option><option value="46000-87500">Onder FM: 46 – 87,5 MHz</option><option value="108000-210000">Boven FM: 108 – 210 MHz</option><option value="46000-327000">Alles: 46 – 327 MHz</option></select>
+      <button id="scan">Scan</button>
+      <span id="scaninfo">Klik daarna in de grafiek om af te stemmen.</span>
+    </div>
+    <canvas id="plot" role="img" aria-label="Signaalsterkte over de FM-band"></canvas>
+  </fieldset>
+  <details><summary>Ruwe gegevens van de tuner</summary><pre id="log"></pre></details>
+</main>
+<script src="display-assets.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+// kHz per filter; het nummer in de lijst is de keuze (BWset) van de firmware, ook op AM
+const BANDWIDTHS = [0, 56, 64, 72, 84, 97, 114, 133, 151, 168, 184, 200, 217, 236, 254, 287, 311, 48, 42, 36, 32, 28];
+const FILTERS = {
+  fm: BANDWIDTHS.map((b, i) => [i, b]),
+  am: [[5, '1,8'], [6, '2'], [7, '2,4'], [1, '3'], [8, '3,5'], [2, '4'], [9, '4,7'], [10, '5,1'], [3, '6'], [11, '7'], [4, '8'], [12, '10'], [13, '12'], [14, '17']],
+  wide: [[1, '3'], [2, '4'], [3, '6'], [4, '8']],           // SAM en NFM
+  ssb: [[1, '1,5'], [2, '2,1'], [3, '2,7'], [4, '4']],
+  cw: [[1, '0,2'], [2, '1,5'], [3, '2,1'], [4, '2,7']],     // Ook RTTY en PSK31
+};
+// Zoals DEMOD_... in de firmware
+const AM = 0, NFM = 3, WFM = 7, PSK = 8, MODES = ['AM', 'USB', 'LSB', 'NFM', 'CW', 'RTTY', 'SAM', 'FM', 'PSK31'];
+$('modulation').append(...[WFM, NFM, AM, 6, 1, 2, 4, 5, PSK].map(i => new Option(MODES[i], i)));
+let filterKind = '';
+
+// ---- Toestand, gevuld uit het XDR-GTK-protocol ----
+const s = {};
+function clearRds() { Object.assign(s, { pi: '', sure: false, ps: Array(8).fill(' '), rt: Array(64).fill(' '), ab: -1, pty: 0, ct: false, rdsAt: 0, rtX: 0, rtAt: 0 }); }
+function reset() { Object.assign(s, { on: false, khz: 0, dbf: null, stereo: false, mono: false, usn: 0, wam: 0, bw: 0, mute: false, scan: [], more: null, mode: null, fine: 0, clock: null, bars: 0, peak: 0, peakHeld: 0, badBlocks: 40 }); clearRds(); }
+reset();
+const isAM = () => s.khz > 0 && s.khz < 33000;
+const isAir = () => s.more?.band === 6 && s.khz > 100000;   // Boven 108 MHz, maar niet in gewone FM
+const isFM = () => !isAM() && !isAir();
+const isSSB = () => [1, 2, 4, 5, PSK].includes(s.mode);
+const canTuneFine = () => (isAM() && s.more?.band === 5 && isSSB()) || (isAir() && (isSSB() || s.mode === AM || s.mode === NFM));
+const offers = mode => s.mode !== null && (mode === WFM || (isAM() ? s.more?.band === 5 || mode === AM || mode === 6 : s.khz >= 108000 && mode !== PSK));
+function frequencyText() {
+  if (isAM()) return s.khz + (isSSB() ? '.' + Math.floor(s.fine / 10) : '');
+  if (!isAir()) return (s.khz / 1000).toFixed(s.khz % 10 ? 3 : 2);
+  let shown = s.khz, digit = Math.floor(s.fine / 10);
+  if (s.mode === AM && !s.fine) {                      // De kanalen van 8,33 kHz: 8 is 8,3 en 17 is 16,7 kHz
+    const part = s.khz % 25;
+    digit = part === 8 ? 3 : part === 17 ? 7 : 0;
+    if (part === 17) shown--;
+  }
+  return (shown / 1000).toFixed(3) + (canTuneFine() ? digit : '');
+}
+function updateModes() {
+  const known = s.mode !== null, menu = $('modulation'), m = s.mode;
+  menu.disabled = !known;
+  menu.title = !known ? 'Zet eerst de nieuwste headless-firmware op de tuner' : s.khz > 33000 && s.khz < 108000 ? 'Onder 108 MHz kan de tuner alleen FM; de rest kan op AM en vanaf 108 MHz' : '';
+  if (known) {
+    for (const o of menu.options) o.disabled = !offers(+o.value);
+    if (document.activeElement !== menu) menu.value = m;
+  }
+  const kind = isFM() || !known ? 'fm' : m === AM ? 'am' : m === 6 || m === NFM ? 'wide' : m === 1 || m === 2 ? 'ssb' : 'cw';
+  if (kind !== filterKind) {
+    filterKind = kind;
+    $('bandwidth').replaceChildren(...FILTERS[kind].map(([i, b]) => new Option(b ? b + ' kHz' : 'Automatisch', BANDWIDTHS[i] * 1000)));
+  }
+  if (s.more && document.activeElement !== $('bandwidth')) $('bandwidth').value = BANDWIDTHS[s.more.bwSet] * 1000;
+}
+
+function rdsGroup(hex) {
+  const word = i => parseInt(hex.substr(i * 4, 4), 16), errors = parseInt(hex.substr(12, 2), 16);
+  const bad = [errors & 3, errors >> 2 & 3, errors >> 4 & 3].map(e => e > 1);   // Blok B, C, D
+  s.rdsAt = Date.now();
+  if (bad[0]) return;
+  const [b, c, d] = [word(0), word(1), word(2)], group = b >> 12, versionB = b >> 11 & 1;
+  s.pty = b >> 5 & 31;
+  const chars = v => [v >> 8, v & 255].map(x => x === 13 ? '\r' : x < 32 ? ' ' : String.fromCharCode(x));
+  if (group === 0) {
+    if (!bad[2]) chars(d).forEach((ch, i) => s.ps[(b & 3) * 2 + i] = ch);
+  } else if (group === 2 && !versionB) {
+    if (s.ab !== (b >> 4 & 1)) { s.ab = b >> 4 & 1; s.rt.fill(' '); s.rtX = 0; s.rtAt = performance.now(); }
+    if (!bad[1]) chars(c).forEach((ch, i) => s.rt[(b & 15) * 4 + i] = ch);
+    if (!bad[2]) chars(d).forEach((ch, i) => s.rt[(b & 15) * 4 + 2 + i] = ch);
+  } else if (group === 4 && !versionB && !bad[1] && !bad[2]) {   // Datum en tijd in UTC, met de tijdzone in halve uren
+    const day = (b & 3) << 15 | c >> 1, hour = (c & 1) << 4 | d >> 12, minute = d >> 6 & 63, half = (d & 31) * (d & 32 ? -1 : 1);
+    if (day > 58000 && hour < 24 && minute < 60) {
+      s.clock = { utc: ((day - 40587) * 1440 + hour * 60 + minute + half * 30) * 60000, at: Date.now() };
+      s.ct = true;
+    }
+  }
+}
+
+function receive(line) {
+  line = line.trim();
+  let m;
+  if ((m = /^S([sSmM])(-?[\d.]+),(-?\d+),(-?\d+),(-?\d+)/.exec(line))) {
+    s.stereo = m[1] === 's'; s.dbf = +m[2]; s.wam = +m[3]; s.usn = +m[4]; s.bw = +m[5];
+  } else if (/^\$-?\d+(,-?\d+){15}(,\d+,\d+)?$/.test(line)) {               // Alleen de headless-firmware, na d1
+    const v = line.slice(1).split(',').map(Number);
+    s.more = { level: v[0], usn: v[1], wam: v[2], offset: v[3], cn: v[4], mod: v[5], bw: v[6], bwSet: v[7], ims: v[8], eq: v[9], mode: v[10], muted: v[11], band: v[12], rds: v[13], bad: v[14], squelch: v[15] };
+    s.badBlocks = Math.floor((s.badBlocks * 9 + 5) / 10) + s.more.bad;
+    s.mode = MODES[v[16]] ? v[16] : null;                        // Oudere firmware stuurt dit niet
+    s.fine = v[17] ?? 0;
+    updateModes();
+    $('ims').setAttribute('aria-pressed', !!s.more.ims);
+    $('eq').setAttribute('aria-pressed', !!s.more.eq);
+  } else if ((m = /^T(\d+)$/.exec(line))) {
+    if (+m[1] !== s.khz) { clearRds(); s.fine = 0; }
+    if (!s.khz || isAM() !== +m[1] < 33000) $('unit').value = +m[1] < 33000 ? 1 : 1000;   // De eenheid volgt de band
+    s.khz = +m[1];
+  } else if ((m = /^t(\d+)$/.exec(line))) { s.khz = Math.floor(m[1] / 100); s.fine = m[1] % 100; }
+  else if (line === 'm-1') status('Deze modulatie kan niet op deze frequentie');
+  else if ((m = /^P([0-9A-F]{4})(\?*)$/.exec(line))) { s.pi = m[1]; s.sure = !m[2]; }
+  else if ((m = /^R([0-9A-F]{14})$/.exec(line))) rdsGroup(m[1]);
+  else if ((m = /^U(.*)/.exec(line))) {
+    s.scan = [...m[1].matchAll(/(\d+) = (-?\d+)/g)].map(p => [+p[1], +p[2]]);
+    $('scaninfo').textContent = `${s.scan.length} punten gemeten. Klik in de grafiek om af te stemmen.`;
+    $('scan').disabled = false;
+    drawPlot();
+  } else if ((m = /^B([01])$/.exec(line))) { s.mono = m[1] === '1'; $('mono').setAttribute('aria-pressed', s.mono); }
+  else if ((m = /^Y(\d+)$/.exec(line))) { s.mute = m[1] === '0'; $('mute').setAttribute('aria-pressed', s.mute); }
+  else if (line === 'OK' && !s.on) {
+    s.on = true;
+    status(link.name + ': verbonden');
+    $('controls').disabled = false;
+    send('d1', 'Y' + $('volume').value);   // Ook de gegevens voor het display; volume gelijk aan de schuif
+  } else if (line.startsWith('ERROR:')) status(link.name + ': ' + line);
+  if ($('log').parentElement.open && line) {
+    logLines.push(line.slice(0, 200));
+    if (logLines.length > 200) logLines.shift();
+    $('log').textContent = logLines.join('\n');
+    $('log').scrollTop = 1e9;
+  }
+}
+const logLines = [];
+
+// ---- Verbindingen ----
+let link = null, knock = 0;
+const status = text => $('status').textContent = text;
+const send = (...lines) => link?.write(lines.join('\n') + '\n').catch(e => status('Verzenden mislukt: ' + e.message));
+
+function begin(newLink) {
+  link = newLink;
+  reset();
+  status(link.name + ': wachten op antwoord…');
+  $('sim').disabled = $('usb').disabled = true;
+  $('off').disabled = false;
+  const ask = () => { if (!s.on) send('x'); };   // De ESP32 start vaak opnieuw als de poort opengaat: blijf vragen
+  ask();
+  knock = setInterval(ask, 1000);
+}
+async function end(text = 'Niet verbonden') {
+  const old = link;
+  link = null;
+  clearInterval(knock);
+  reset();
+  $('sim').disabled = $('usb').disabled = false;
+  $('off').disabled = $('controls').disabled = true;
+  $('scan').disabled = false;
+  status(text);
+  await old?.close().catch(() => {});
+}
+
+function openSimulator() {
+  const events = new EventSource('/events');
+  const me = {
+    name: 'Simulator',
+    write: body => fetch('/send', { method: 'POST', body }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); }),
+    close: async () => events.close(),
+  };
+  events.onmessage = e => receive(e.data);
+  events.onerror = () => { if (link === me) end('De simulator is niet bereikbaar. Start hem met: node server.mjs'); };
+  begin(me);
+}
+
+async function openUsb() {
+  if (!navigator.serial) return status('Deze browser kan niet bij de USB-poort. Gebruik Chrome of Edge.');
+  let port;
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+  } catch (e) {
+    return status(e.name === 'NotFoundError' ? 'Geen poort gekozen' : 'Poort openen lukt niet (nog in gebruik door XDR-GTK?): ' + e.message);
+  }
+  const reader = port.readable.getReader(), writer = port.writable.getWriter(), encoder = new TextEncoder();
+  let done;
+  const me = {
+    name: 'USB',
+    write: text => writer.write(encoder.encode(text)),
+    close: async () => {
+      await writer.write(encoder.encode('X\n')).catch(() => {});
+      await reader.cancel().catch(() => {});
+      await done;
+      writer.releaseLock();
+      await port.close();
+    },
+  };
+  begin(me);
+  done = (async () => {
+    const decoder = new TextDecoder('latin1');
+    let rest = '', problem = '';
+    try {
+      for (;;) {
+        const { value, done: finished } = await reader.read();
+        if (finished) break;
+        const lines = (rest + decoder.decode(value, { stream: true })).split('\n');
+        rest = lines.pop();
+        lines.forEach(receive);
+      }
+    } catch (e) { problem = e.message; }
+    reader.releaseLock();
+    if (link === me) setTimeout(() => end('USB-verbinding weg ' + problem));
+  })();
+}
+$('sim').onclick = openSimulator;
+$('usb').onclick = openUsb;
+$('off').onclick = () => end();
+
+// ---- Bediening ----
+const tune = khz => send('T' + Math.round(khz));
+function tuneFine(tens) {                              // In 10 Hz; t werkt alleen binnen de band, anders op de hele kHz
+  const [low, high] = isAir() ? [10800000, 32710000] : [180000, 3276600];
+  if (canTuneFine() && tens >= low && tens <= high) send('t' + Math.round(tens));
+  else tune(tens / 100);
+}
+function step(direction) {
+  const chosen = +$('step').value;                     // De streepjes boven de frequentie wijzen deze stap aan
+  const now = s.khz * 100 + s.fine;
+  if (chosen) return tuneFine(now + direction * (isFM() ? 1000 : 100) * 10 ** (chosen - 1));
+  if (!isFM() && isSSB()) return tuneFine(now + direction * 10);
+  if (isAir()) {                                       // Naar het volgende kanaal: NFM 12,5 kHz, AM 25 kHz
+    const raster = s.mode === NFM ? 1250 : 2500;
+    return tuneFine((direction > 0 ? Math.floor(now / raster) + 1 : Math.ceil(now / raster) - 1) * raster);
+  }
+  if (isAM()) return tune(s.khz + direction * (s.khz < 1800 ? 9 : 5));
+  tune(direction > 0 ? Math.floor(s.khz / 100 + 1) * 100 : Math.ceil(s.khz / 100 - 1) * 100);
+}
+document.querySelectorAll('[data-step]').forEach(b => b.onclick = () => step(+b.dataset.step));
+document.querySelectorAll('[data-seek]').forEach(b => b.onclick = () => send('C' + b.dataset.seek));
+document.querySelectorAll('[data-band]').forEach(b => b.onclick = () => send('M' + b.dataset.band));
+$('tune').onsubmit = e => {
+  e.preventDefault();
+  const value = parseFloat($('frequency').value.replace(',', '.'));
+  const khz = value * $('unit').value;
+  if (!(khz >= 5 && khz <= 32766 || khz >= 46000 && khz <= 327100)) return status('De tuner kan 5 t/m 32766 kHz (AM) en 46 t/m 327,1 MHz (FM)');
+  tuneFine(khz * 100);
+};
+$('mono').onclick = () => send(s.mono ? 'B0' : 'B1');
+// G: eerste cijfer EQ, tweede iMS
+$('ims').onclick = () => s.more && send('G' + s.more.eq + (1 - s.more.ims));
+$('eq').onclick = () => s.more && send('G' + (1 - s.more.eq) + s.more.ims);
+$('mute').onclick = () => send(s.mute ? 'Y' + $('volume').value : 'Y0');
+$('volume').onchange = () => send('Y' + $('volume').value);
+$('bandwidth').onchange = () => { send('W' + $('bandwidth').value); $('bandwidth').blur(); };
+$('modulation').onchange = () => { send('m' + $('modulation').value); $('modulation').blur(); };
+$('scan').onclick = () => {
+  $('scan').disabled = true;
+  $('scaninfo').textContent = 'Bezig met scannen…';
+  const [from, to] = $('range').value.split('-');
+  send('Sa' + from, 'Sb' + to, 'Sc100', 'Sw0', 'S');
+};
+$('lcd').addEventListener('wheel', e => { if (s.on) { e.preventDefault(); wheel(e.deltaY); } }, { passive: false });
+let lastWheel = 0;
+function wheel(delta) { if (Date.now() - lastWheel > 80 && delta) { lastWheel = Date.now(); step(delta < 0 ? 1 : -1); } }
+$('plot').onclick = e => {
+  if (!s.scan.length) return;
+  const box = $('plot').getBoundingClientRect(), x = (e.clientX - box.left) / box.width;
+  const first = s.scan[0][0], end = s.scan.at(-1)[0];
+  tune(Math.round((first + x * (end - first)) / 100) * 100);
+};
+
+// ---- Tekenen: dezelfde coordinaten, lettertypes, pictogrammen en kleuren als BuildDisplay() en verder in de firmware ----
+const C = ASSETS.colors, bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+const g = $('lcd').getContext('2d');
+let zoom = 1;                                          // Beeldpunten per pixel van het echte scherm, altijd een heel getal
+
+// Lettertypes in het VLW-formaat: per teken de maten en daarna de dekking per pixel
+const fonts = {};
+for (const [name, text] of Object.entries(ASSETS.fonts)) {
+  const data = bytes(text), view = new DataView(data.buffer), count = view.getInt32(0);
+  const ascent = view.getInt32(16), font = { ascent, space: Math.floor((ascent + view.getInt32(20)) * 2 / 7), glyphs: new Map() };
+  let at = 24 + count * 28;
+  for (let i = 0; i < count; i++) {
+    const [code, h, w, advance, dy, dx] = [0, 1, 2, 3, 4, 5].map(k => view.getInt32(24 + i * 28 + k * 4));
+    font.glyphs.set(code, { w, h, advance, dy, dx, mask: data.subarray(at, at + w * h) });
+    at += w * h;
+  }
+  fonts[name] = font;
+}
+for (const icon of Object.values(ASSETS.icons)) icon[2] = bytes(icon[2]);
+
+// Een teken of pictogram in een kleur, vergroot met een vloeiende rand: tussen de pixels van het masker wordt een kromme
+// getrokken (Catmull-Rom) en de overgang wordt daarna steiler gemaakt, zodat de rand scherp blijft
+const tinted = new Map();
+const curve = [];                                      // Gewichten van vier buren, per plaats binnen een pixel
+function buildCurve() {
+  for (let i = 0; i < zoom; i++) {
+    const t = ((i + .5) / zoom + .5) % 1;
+    curve[i] = [-t / 2 + t * t - t ** 3 / 2, 1 - 2.5 * t * t + 1.5 * t ** 3, t / 2 + 2 * t * t - 1.5 * t ** 3, (t ** 3 - t * t) / 2];
+  }
+}
+function enlarge(mask, w, h) {                         // Eerst in de breedte, dan in de hoogte; een pixel ruimte rondom
+  const W = (w + 2) * zoom, H = (h + 2) * zoom, rows = new Float32Array(W * h), out = new Uint8ClampedArray(W * H);
+  const first = i => Math.floor((i + .5) / zoom - .5) - 2;   // Linker van de vier buren, na de rand van een pixel
+  for (let y = 0; y < h; y++) for (let x = 0; x < W; x++) {
+    let v = 0;
+    for (let k = 0; k < 4; k++) { const at = first(x) + k; if (at >= 0 && at < w) v += mask[y * w + at] * curve[x % zoom][k]; }
+    rows[y * W + x] = v;
+  }
+  const steep = Math.min(3, Math.max(1, zoom * .6));
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let v = 0;
+    for (let k = 0; k < 4; k++) { const at = first(y) + k; if (at >= 0 && at < h) v += rows[at * W + x] * curve[y % zoom][k]; }
+    out[y * W + x] = (v - 112) * steep + 128;
+  }
+  return [out, W, H];
+}
+function stamp(key, w, h, mask, color) {
+  key += color;
+  if (!tinted.has(key)) {
+    const [alpha, W, H] = enlarge(mask, w, h);
+    const canvas = new OffscreenCanvas(W, H), c = canvas.getContext('2d'), image = c.createImageData(W, H);
+    const rgb = color.match(/\d+/g).map(Number);
+    for (let i = 0; i < W * H; i++) { image.data.set(rgb, i * 4); image.data[i * 4 + 3] = alpha[i]; }
+    c.putImageData(image, 0, 0);
+    tinted.set(key, canvas);
+  }
+  return tinted.get(key);
+}
+function put(picture, x, y) { g.drawImage(picture, x - 1, y - 1, picture.width / zoom, picture.height / zoom); }
+function icon(name, x, y, color) { const [w, h, mask] = ASSETS.icons[name]; put(stamp(name, w, h, mask, color), x, y); }
+function textWidth(text, font) {
+  const f = fonts[font], all = [...text];
+  return all.reduce((width, ch, i) => {
+    if (ch === ' ') return width + f.space;
+    const p = f.glyphs.get(ch.codePointAt(0));
+    if (!p) return width + f.space + 1;
+    return width + (width === 0 && p.dx < 0 ? -p.dx : 0) + (i < all.length - 1 ? p.advance : p.dx + p.w);
+  }, 0);
+}
+function print(text, x, y, font, color, align = 'left') {
+  const f = fonts[font];
+  if (align !== 'left') x -= align === 'right' ? textWidth(text, font) : Math.floor(textWidth(text, font) / 2);
+  for (const ch of text) {
+    const p = ch === ' ' ? null : f.glyphs.get(ch.codePointAt(0));
+    if (!p) { x += f.space + (ch === ' ' ? 0 : 1); continue; }
+    if (p.w && p.h) put(stamp(font + ch, p.w, p.h, p.mask, color), x + p.dx, y + f.ascent - p.dy);
+    x += p.advance;
+  }
+}
+function fill(x, y, w, h, color) { g.fillStyle = color; g.fillRect(x, y, w, h); }
+function round(x, y, w, h, r, color, outline) {
+  g.beginPath();
+  if (outline) { g.roundRect(x + .5, y + .5, w - 1, h - 1, r); g.strokeStyle = color; g.stroke(); }
+  else { g.roundRect(x, y, w, h, r); g.fillStyle = color; g.fill(); }
+}
+function dot(x, y, r, color) { g.beginPath(); g.arc(x + .5, y + .5, r + .5, 0, 7); g.fillStyle = color; g.fill(); }
+// Ringen en klok als echte cirkels: die worden uit het kleine masker hoekig
+function ring(x, y, r, thick, color) { g.beginPath(); g.arc(x, y, r, 0, 7); g.lineWidth = thick; g.strokeStyle = color; g.stroke(); g.lineWidth = 1; }
+function clockIcon(x, y, color) {
+  ring(x + 5.5, y + 5.5, 4.8, 1.1, color);
+  g.beginPath(); g.moveTo(x + 5.5, y + 2.8); g.lineTo(x + 5.5, y + 5.7); g.lineTo(x + 7.6, y + 5.7); g.stroke();
+}
+function box(text, x, y, w, center, on) {
+  const color = on ? C.SecondaryColor : C.GreyoutColor;
+  round(x, y, w, 18, 2, color);
+  print(text, center, y + 2, '16', C.BackgroundColor, 'center');
+}
+// Van groen (120 graden) naar rood
+const shade = (i, from, to) => i < from ? C.BarInsignificantColor : i >= to ? C.BarSignificantColor : `hsl(${120 - Math.trunc((i - from) * 120 / (to - from))} 100% 50%)`;
+const limit = (v, low, high) => Math.max(low, Math.min(high, v));
+
+let drawn = 0;
+function drawScreen() {
+  const now = performance.now(), ticks = Math.min(10, Math.floor((now - drawn) / 20));
+  if (ticks) drawn = now;
+  const W = C.ActiveColor, Y = C.PrimaryColor, G = C.GreyoutColor, B = C.FrameColor;
+  fill(0, 0, 320, 240, C.BackgroundColor);
+  // Lijnen
+  for (const [x, y, w, h] of [[0, 0, 320, 1], [0, 239, 320, 1], [0, 0, 1, 240], [319, 0, 1, 240], [0, 30, 320, 1], [0, 100, 320, 1], [0, 160, 195, 1], [0, 180, 320, 1], [0, 217, 320, 1],
+    [30, 0, 1, 30], [66, 0, 1, 30], [105, 0, 1, 30], [162, 0, 1, 30], [248, 0, 1, 30], [195, 100, 1, 80], [195, 144, 125, 1], [210, 180, 1, 37], [257, 144, 1, 36]]) fill(x, y, w, h, B);
+  if (!s.on) {
+    print(link ? 'Verbinden...' : 'Geen verbinding', 160, 56, '28', C.SecondaryColor, 'center');
+    return;
+  }
+
+  const m = s.more, low = isAM(), air = isAir(), am = low || air;
+  const level = m ? m.level : s.dbf === null ? 0 : Math.round(s.dbf * 10 - 108.75);
+  const usn = m ? m.usn : s.usn * 10, wam = m ? m.wam : s.wam * 10;
+  const rds = !am && (m ? !!m.rds : Date.now() - s.rdsAt < 3000), rdsColor = rds ? C.RDSColor : C.RDSDropoutColor;
+  const off = m ? m.offset : 0, muted = m ? !!m.muted : s.mute, edge = am ? 2 : 250;
+  const tuned = !!m && !muted && Math.abs(off) <= edge && (am || (usn < 250 && wam < 250));
+
+  // Bovenste balk: afstemming, stereo, RDS, klok, bandbreedte, luidspreker, wifi
+  const arrow = (x, tip, color) => { g.beginPath(); g.moveTo(x, 3); g.lineTo(tip, 15); g.lineTo(x, 27); g.fillStyle = color; g.fill(); };
+  arrow(3, 12, m && off > edge ? C.SignificantColor : G);
+  arrow(27, 18, m && off < -edge ? C.SignificantColor : G);
+  dot(15, 15, 3, tuned ? C.InsignificantColor : G);
+  if (s.mono) ring(48.5, 16, 9.6, 2.1, C.SecondaryColor);
+  else for (const x of [42.9, 53.6]) ring(x, 16, 9.6, 2.1, s.stereo ? C.StereoColor : G);
+  icon('RDSLogo', 68, 5, rds ? C.RDSColor : G);
+  const time = s.clock && new Date(s.clock.utc + Date.now() - s.clock.at).toISOString();   // "UTC" met de tijdzone er al bij
+  const date = time ? `${time.slice(8, 10)}-${time.slice(5, 7)}-${time.slice(2, 4)}` : '00-00-00';
+  const width = textWidth(date, '16'), left = 134 - Math.floor(width / 2), clockColor = s.ct && rds ? C.RDSColor : C.RDSDropoutColor;
+  if (time) { print(time.slice(11, 16), left + width, 1, '16', clockColor, 'right'); print(date, 134, 15, '16', clockColor, 'center'); }
+  clockIcon(left, 3, time ? clockColor : G);
+  print(String(m ? m.bw : s.bw), 203, 4, '28', !m || m.bwSet === 0 ? C.BWAutoColor : Y, 'right');
+  print('kHz', 246, 4, '28', W, 'right');
+  icon('Speaker', 249, 4, muted || s.mute ? Y : G);
+  icon('WiFi4', 282, 3, G); icon('WiFiX', 282, 3, C.BarSignificantColor);
+
+  // Frequentie
+  const mode = m ? m.mode : 0;                         // MAN, AUTO, MEM, BAND
+  box('MAN', 2, 36, 40, 22, mode === 0); box(mode === 3 ? 'BAND' : 'AUTO', 2, 58, 40, 22, mode === 1 || mode === 3); box('MEM', 2, 80, 40, 22, mode === 2);
+  print(air ? 'VHF' : !am ? s.khz >= 65000 && s.khz <= 74000 ? 'OIRT' : 'FM' : s.khz < 300 ? 'LW' : s.khz < 1800 ? 'MW' : 'SW', 70, 32, '16', Y);
+  (am ? [222, 191, 159, 129] : [222, 191, 144, 113]).forEach((x, i) => fill(x, 38, 15, 4, +$('step').value === i + 1 ? C.InsignificantColor : G));
+  if (isFM() ? s.khz % 10 : air && canTuneFine()) print(frequencyText(), 244, 56, '48', C.FreqColor, 'right');
+  else print(frequencyText() + ' ', 264, 40, 'freq', C.FreqColor, 'right');
+  print(low ? 'kHz' : 'MHz', 258, 76, '28', W);
+  const auto = !m || m.bwSet === 0;
+  round(248, 36, 69, 18, 2, auto || am ? C.SecondaryColor : G);
+  print(am && s.mode !== null ? MODES[s.mode] : am && !auto ? 'AM' : 'AUTO BW', 282, 38, '16', C.BackgroundColor, 'center');
+  box(am ? 'NR' : 'iMS', 249, 57, 30, 265, !am && !!m && !!m.ims);
+  box(am ? 'CO' : 'EQ', 287, 57, 30, 301, am ? wam > 0 : !!m && !!m.eq);
+
+  // Signaalmeter: 87 streepjes
+  print('S', 7, 101, '16', W, 'center');
+  const bars = am ? limit(Math.trunc((level + 230) / 10), 0, 87) : limit(Math.trunc(Math.trunc(level / 10) * 100 / 70), 0, 87);
+  for (let i = 0; i < 87; i++) fill(16 + 2 * i, 105, 2, 6, i < bars ? shade(i, 21, 52) : G);
+  fill(16, 114, 174, 1, W);
+  const marks = y => { for (let i = 0; i < 84; i++) if (i > 54 ? (i - 53) % 10 === 0 : (i + 1) % 6 === 0) fill(22 + 2 * i, y, 2, 2, i > 54 ? C.BarSignificantColor : C.BarInsignificantColor); };
+  marks(112);
+  [['1', 21], ['3', 41], ['5', 61], ['7', 81], ['9', 101], ['+10', 127], ['+30', 160]].forEach(([t, x]) => print(t, x, 115, '16', W));
+
+  // Modulatiemeter: FM de zwaai in kHz, AM de modulatie in %
+  let mod = m && !muted ? m.mod : 0;
+  if (!am && m) {                                      // De ruis eraf, zoals ShowModLevel()
+    const noise = m.cn >= 24 ? 0 : 1000 * ((24 - Math.max(m.cn, 0)) / 24) ** .6;
+    mod = m.cn >= 3 && mod > noise ? Math.sqrt(mod * mod - noise * noise) : 0;
+  }
+  const segments = limit(Math.trunc(mod * 86 / (am ? 120 : 1000)), 0, 86);
+  s.bars = Math.max(segments, s.bars - 3 * ticks);
+  if (s.bars > s.peak) { s.peak = s.bars; s.peakHeld = now; } else if (now - s.peakHeld >= 1000) s.peak = Math.max(s.bars, s.peak - 3 * ticks);
+  const scale = m ? W : G;
+  print(am ? 'M' : 'Δ', 7, 128, '16', scale, 'center');
+  for (let i = 0; i < 87; i++) fill(16 + 2 * i, 133, 2, 6, i < s.bars ? am ? shade(i, 21, 51) : shade(i, 51, 64) : G);
+  if (s.peak) fill(16 + 2 * s.peak, 133, 2, 6, mod > (am ? 80 : 750) ? C.ModBarSignificantColor : Y);
+  fill(16, 143, 174, 1, scale);
+  if (am) { marks(141); [['10', 24], ['30', 54], ['50', 84], ['70', 114], ['100', 160]].forEach(([t, x]) => print(t, x, 144, '16', scale)); }
+  else for (let khz = 5; khz <= 95; khz += 5) {
+    const x = 16 + 2 * Math.trunc(khz * 86 / 100);
+    fill(x, 141, 2, 2, !m ? G : khz >= 75 ? C.BarSignificantColor : C.ModBarInsignificantColor);
+    if (khz % 15 === 0) print(String(khz), x + 1, 144, '16', scale, 'center');
+  }
+
+  // Sterkte en kwaliteit
+  print(String(Math.trunc(level / 10)), 280, 104, '48', C.FreqColor, 'right');
+  print('.' + Math.abs(level % 10), 285, 102, '28', C.FreqColor);
+  print('dBμV', 316, 128, '16', W, 'right');
+  const percent = v => String(limit(Math.trunc(v * 99 / 1000), 0, 99));
+  print('SQ:', 197, 147, '16', W); print(!m || m.squelch <= 0 ? '--' : String(Math.trunc(m.squelch / 10)), 223, 147, '16', Y);
+  print('CN:', 197, 165, '16', W); print(tuned && m.cn ? String(m.cn) : '--', 234, 165, '16', Y, 'right'); print('dB', 255, 165, '16', W, 'right');
+  print('US:', 259, 147, '16', W); print(am ? '--' : percent(usn), 299, 147, '16', Y, 'right'); print('%', 316, 147, '16', W, 'right');
+  print('MP:', 259, 165, '16', W); print(am ? '--' : percent(wam), 299, 165, '16', Y, 'right'); print('%', 316, 165, '16', W, 'right');
+  if (am) return;
+
+  // RDS
+  print('PTY:', 3, 163, '16', W); if (s.pi) print(`${s.pty}/${ASSETS.pty[s.pty]}`, 34, 163, '16', rdsColor);
+  print('PS:', 3, 193, '16', W);
+  g.save(); g.beginPath(); g.rect(36, 185, 150, 31); g.clip(); print(s.ps.join(''), 36, 189, '28', rdsColor); g.restore();
+  print('PI:', 212, 193, '16', W); if (s.pi) print(s.pi + (s.sure ? '' : '?'), 275, 189, '28', rdsColor, 'center');
+  const bad = m ? Math.floor(s.badBlocks / 10) : rds ? 0 : 4;
+  [[205, 186, 26], [199, 192, 20], [193, 198, 14], [187, 204, 8]].forEach(([x, y, h], i) => round(x, y, 4, h, 2, i < bad ? G : bad < 2 ? C.RDSBarInsignificantColor : C.RDSBarSignificantColor, i < bad));
+  print('RT:', 3, 221, '16', W);
+  const full = s.rt.join(''), rt = (full.includes('\r') ? full.slice(0, full.indexOf('\r')) : full).trimEnd();
+  g.save(); g.beginPath(); g.rect(36, 220, 275, 19); g.clip();
+  if (textWidth(rt, '16') < 270 || matchMedia('(prefers-reduced-motion: reduce)').matches) print(rt, 36, 222, '16', rdsColor);
+  else {                                               // Lichtkrant: 1 pixel per 15 ms, aan het begin een seconde stil
+    const loop = rt + '       ', length = textWidth(loop, '16');
+    if (!s.rtAt) s.rtAt = now;
+    const cycle = length * 15 + 1000, x = Math.max(0, Math.floor(((now - s.rtAt) % cycle - 1000) / 15 * zoom) / zoom);
+    print(loop, 36 - x, 222, '16', rdsColor); print(loop, 36 - x + length, 222, '16', rdsColor);
+  }
+  g.restore();
+  dot(314, 223, 2, s.ab === 0 ? C.InsignificantColor : G);
+  dot(314, 234, 2, s.ab === 1 ? C.InsignificantColor : G);
+}
+
+function drawLcd() {
+  const wanted = limit(Math.ceil($('lcd').clientWidth * (devicePixelRatio || 1) / 320), 1, 8);
+  if ($('lcd').width !== 320 * wanted) {               // Ander venster of andere zoom: alles opnieuw op maat
+    zoom = wanted;
+    $('lcd').width = 320 * zoom; $('lcd').height = 240 * zoom;
+    buildCurve();
+    tinted.clear();
+  }
+  g.setTransform(zoom, 0, 0, zoom, 0, 0);
+  drawScreen();
+}
+
+function context(canvas, width, height) {
+  const dpr = devicePixelRatio || 1, w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  const c = canvas.getContext('2d');
+  c.setTransform(w / width, 0, 0, h / height, 0, 0);
+  c.fillStyle = '#000';
+  c.fillRect(0, 0, width, height);
+  return c;
+}
+function drawPlot() {
+  const g = context($('plot'), $('plot').clientWidth, 170), w = $('plot').clientWidth;
+  g.font = '12px system-ui'; g.fillStyle = '#a2acba';
+  if (!s.scan.length) { g.fillText('Nog geen scan', 10, 20); return; }
+  const first = s.scan[0][0], end = s.scan.at(-1)[0], top = Math.max(70, ...s.scan.map(p => p[1]));
+  const x = f => (f - first) / (end - first) * w, y = v => 145 - v / top * 130;
+  g.strokeStyle = '#2a3039'; g.textAlign = 'center';
+  const span = end - first, grid = span <= 25000 ? 2000 : span <= 60000 ? 5000 : span <= 120000 ? 10000 : 25000;
+  for (let f = (Math.floor(first / grid) + 1) * grid; f < end; f += grid) { g.beginPath(); g.moveTo(x(f), 0); g.lineTo(x(f), 148); g.stroke(); g.fillText(f / 1000, x(f), 164); }
+  g.beginPath(); s.scan.forEach(([f, v], i) => g[i ? 'lineTo' : 'moveTo'](x(f), y(v)));
+  g.strokeStyle = C.PrimaryColor; g.lineWidth = 1.5; g.stroke();
+  if (s.khz >= first && s.khz <= end) { g.strokeStyle = C.SignificantColor; g.beginPath(); g.moveTo(x(s.khz), 0); g.lineTo(x(s.khz), 148); g.stroke(); }
+}
+let plotted = 0;
+(function frame() {
+  drawLcd();
+  if (plotted !== s.khz) { plotted = s.khz; drawPlot(); }
+  requestAnimationFrame(frame);
+})();
+addEventListener('resize', drawPlot);
+drawPlot();
+if (location.protocol.startsWith('http')) openSimulator(); else $('sim').hidden = true;
+</script>
+</body>
+</html>

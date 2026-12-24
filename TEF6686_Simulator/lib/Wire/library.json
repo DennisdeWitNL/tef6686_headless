@@ -1,0 +1,1 @@
+{ "name": "Wire", "version": "2.0.0", "description": "Nagebootste I2C-bus met een TEF668x", "frameworks": "arduino", "platforms": "espressif32" }
