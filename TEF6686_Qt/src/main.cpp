@@ -4,9 +4,11 @@
 #include <QTimer>
 
 #include "MainWindow.h"
+#include "Panel.h"
 
 int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
+    applyPanelStyle(app);
     QCoreApplication::setOrganizationName("TEF6686");
     QCoreApplication::setApplicationName("TEF6686 Display");
     QCoreApplication::setApplicationVersion(APP_VERSION);

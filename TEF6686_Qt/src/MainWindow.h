@@ -15,6 +15,8 @@ class QPlainTextEdit;
 class QPushButton;
 class QSlider;
 class MpxPlot;
+class PanelKey;
+class PanelKnob;
 class ScanPlot;
 class Screen;
 
@@ -55,6 +57,7 @@ private:
     void showScreen(bool on);
     void combine(int first, int second);
     void arm(int key);                       // Zet een knop vast voor een combinatie, 0 laat los
+    void light();                            // De lampjes volgen de toetsen die ingedrukt zijn of vaststaan
     void setCompact(bool on);
     void status(const QString &text);
 
@@ -72,9 +75,10 @@ private:
 
     Display *display;
     Screen *screen;
-    QHash<int, QPushButton *> keyButtons;
+    QHash<int, PanelKey *> keyButtons;      // Ook de combinaties, met hun toetsen samen als nummer
+    PanelKnob *knob;
     int armed = 0;
-    bool combining = false;
+    int combining = 0;                       // De toetsen van een combinatie die loopt
     ScanPlot *plot;
     MpxPlot *mpxPlot;
     QWidget *bar, *controls, *keyRow;

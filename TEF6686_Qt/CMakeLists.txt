@@ -22,7 +22,8 @@ qt_add_executable(TEF6686Display WIN32 MACOSX_BUNDLE
     src/main.cpp
     src/MainWindow.cpp src/MainWindow.h
     src/ScanPlot.cpp src/ScanPlot.h
-    src/MpxPlot.cpp src/MpxPlot.h)
+    src/MpxPlot.cpp src/MpxPlot.h
+    src/Panel.cpp src/Panel.h)
 target_link_libraries(TEF6686Display PRIVATE tuner)
 if(WIN32)
     enable_language(RC)

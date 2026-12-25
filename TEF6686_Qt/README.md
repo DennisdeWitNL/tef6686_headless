@@ -24,11 +24,12 @@ Met de nieuwste headless-firmware toont het venster het echte scherm van de tune
 | Tuner | Muis | Toetsenbord |
 |---|---|---|
 | Aanraken | klikken op het beeld | |
-| Draaiknop | scrollwiel, ↺ en ↻ | pijltjes |
-| Op de draaiknop drukken | *Draaiknop* | Enter of spatie |
+| Draaiknop | sleep aan de rand van de knop, klik links of rechts op de rand, of scrollwiel | pijltjes |
+| Op de draaiknop drukken | midden van de knop | Enter of spatie |
 | BAND, MODE, BW | de knoppen, ingedrukt houden voor lang | B, M, W |
-| Twee tegelijk, zoals BW + BAND | rechtsklik (of Shift-klik) op de ene knop en klik (links of rechts) op de andere, of *Combinatie* | beide toetsen samen, zoals W + B |
+| Twee tegelijk, zoals BW + BAND | *MPX*, *SPECTRUM* of *SLOT*; of rechtsklik (of Shift-klik) op de ene knop en klik (links of rechts) op de andere | beide toetsen samen, zoals W + B |
 
+- Het lampje op een toets brandt zolang hij ingedrukt is. De drie combinaties werken vanaf het hoofdscherm.
 - Lang op MODE opent het menu, lang op BAND de uitgebreide RDS. Klik eerst op het beeld als het toetsenbord niets doet.
 - Zolang er een menu openstaat, doen de overige knoppen van het programma niets.
 - Uitzetten schakelt alleen het beeld uit; een toets of het scrollwiel maakt de tuner wakker. Helderheid boven 50 % maakt geen verschil.
@@ -42,7 +43,7 @@ Met de nieuwste headless-firmware toont het venster het echte scherm van de tune
 - Dit vraagt de nieuwste headless-firmware; met oudere firmware is de keuze grijs.
 
 ## MPX-analyser
-De knop *MPX* toont het spectrum van het MPX-signaal, dat je op een tuner met scherm met BW + BAND opent. De firmware meet; het programma tekent.
+De knop *MPX-grafiek* toont het spectrum van het MPX-signaal, dat je op een tuner met scherm met BW + BAND opent. De firmware meet; het programma tekent.
 - 0 tot 73 kHz, met lijnen bij 19 kHz (piloot), 38 kHz (stereo) en 57 kHz (RDS). 0 dB is 75 kHz zwaai; de onderkant volgt de ruis.
 - Erboven: de zwaai van piloot en RDS, en het MPX-vermogen over de laatste 60 seconden (ITU-R BS.412).
 - Klik in de grafiek om de pieken vast te houden. Met `--mpx` staat de grafiek meteen aan.

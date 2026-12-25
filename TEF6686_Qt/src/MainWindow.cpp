@@ -8,6 +8,7 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
@@ -28,6 +29,7 @@
 
 #include "Display.h"
 #include "MpxPlot.h"
+#include "Panel.h"
 #include "ScanPlot.h"
 #include "Screen.h"
 
@@ -52,10 +54,10 @@ MainWindow::MainWindow() {
     log->setMaximumBlockCount(300);
     log->setFixedHeight(130);
 
-    source = new QComboBox;
+    source = new PanelChoice;
     source->setMinimumContentsLength(24);
     source->setAccessibleName(tr("Tuner"));
-    toggle = new QPushButton(tr("Verbinden"));
+    toggle = new PanelKey(tr("Verbinden"));
     bar = new QWidget;
     auto *row = new QHBoxLayout(bar);
     row->setContentsMargins(0, 0, 0, 0);
@@ -175,16 +177,19 @@ MainWindow::MainWindow() {
     log->hide();
 }
 
-// De knoppen die op een tuner met scherm zitten. Ingedrukt houden werkt, een combinatie staat in het menu
+// De knoppen die op een tuner met scherm zitten. Ingedrukt houden werkt; de combinaties hebben een eigen toets
 QWidget *MainWindow::buildKeys() {
     keyRow = new QWidget;
     auto *row = new QHBoxLayout(keyRow);
-    row->setContentsMargins(0, 0, 0, 0);
+    row->setContentsMargins(0, 2, 0, 2);
     row->setSpacing(6);
-    const auto key = [this, row](const QString &text, int code, const QString &tip) {
-        auto *b = new QPushButton(text);
+    auto *grid = new QGridLayout;
+    grid->setSpacing(6);
+    row->addLayout(grid, 1);
+    const auto key = [this, grid](int column, const QString &text, const QString &legend, int code, const QString &tip) {
+        auto *b = new PanelKey(text, legend);
         b->setFocusPolicy(Qt::NoFocus);
-        b->setToolTip(tip + tr("\nRechtsklik of Shift-klik: vastzetten, en klik dan (links of rechts) op de knop die tegelijk moet"));
+        b->setToolTip(tip + tr("\nTwee tegelijk: rechtsklik (of Shift-klik) op de ene en klik op de andere"));
         b->setObjectName(text);
         keyButtons[code] = b;
         // Vastzetten is nog niet indrukken: anders telt de eerste knop als lang ingedrukt voordat de tweede erbij is
@@ -202,44 +207,47 @@ QWidget *MainWindow::buildKeys() {
             else if (first != code) combine(first, code);
         });
         connect(b, &QPushButton::released, this, [this, code] { if (!combining) screen->hold(code, false); });
-        row->addWidget(b);
+        grid->addWidget(b, 0, column);
     };
-    const auto turn = [this, row](const QString &text, int clicks, const QString &name) {
-        auto *b = new QPushButton(text);
+    key(0, "BAND", tr("lang: RDS"), Screen::Band, tr("Band. Lang: uitgebreide RDS, op AM scherm uit (toets B)"));
+    key(1, "MODE", tr("lang: menu"), Screen::Mode, tr("Afstemwijze. Lang: menu (toets M)"));
+    key(2, "BW", tr("lang: stereo"), Screen::Bandwidth, tr("Bandbreedte. Lang: stereo of mono op FM (toets W)"));
+    const auto pair = [this, grid](int column, const QString &text, const QString &legend, int first, int second, const QString &tip) {
+        auto *b = new PanelKey(text, legend);
         b->setFocusPolicy(Qt::NoFocus);
-        b->setAutoRepeat(true);
-        b->setAccessibleName(name);
-        b->setToolTip(name);
-        connect(b, &QPushButton::clicked, this, [this, clicks] { emit screen->turned(clicks); });
-        row->addWidget(b);
+        b->setToolTip(tip);
+        b->setObjectName(legend);
+        keyButtons[first | second] = b;
+        connect(b, &QPushButton::clicked, this, [this, first, second] { arm(0); combine(first, second); });
+        grid->addWidget(b, 1, column);
     };
-    key("BAND", Screen::Band, tr("Band; lang: uitgebreide RDS, op AM scherm uit (toets B)"));
-    key("MODE", Screen::Mode, tr("Afstemwijze; lang: menu (toets M)"));
-    key("BW", Screen::Bandwidth, tr("Bandbreedte; lang: stereo of mono op FM (toets W)"));
-    turn("↺", -1, tr("Draaiknop terug (pijl omlaag, scrollwiel)"));
-    key(tr("Draaiknop"), Screen::Knob, tr("Op de draaiknop drukken (Enter)"));
-    turn("↻", 1, tr("Draaiknop verder (pijl omhoog, scrollwiel)"));
-    auto *more = new QPushButton(tr("Combinatie"));
-    more->setFocusPolicy(Qt::NoFocus);
-    auto *menu = new QMenu(more);
-    menu->addAction(tr("BW + BAND: MPX-spectrum, of de banden op korte golf"), this, [this] { combine(Screen::Bandwidth, Screen::Band); });
-    menu->addAction(tr("BW + MODE: bandspectrum"), this, [this] { combine(Screen::Bandwidth, Screen::Mode); });
-    menu->addAction(tr("BAND + MODE: toetsen op slot"), this, [this] { combine(Screen::Band, Screen::Mode); });
-    more->setMenu(menu);
-    row->addWidget(more);
+    pair(0, tr("MPX"), "BW + BAND", Screen::Bandwidth, Screen::Band, tr("MPX-spectrum op FM, de banden op korte golf. Vanaf het hoofdscherm; MODE sluit het"));
+    pair(1, tr("SPECTRUM"), "BW + MODE", Screen::Bandwidth, Screen::Mode, tr("Spectrum van de band. Vanaf het hoofdscherm; MODE sluit het"));
+    pair(2, tr("SLOT"), "BAND + MODE", Screen::Band, Screen::Mode, tr("Toetsen op slot, en weer los"));
+    knob = new PanelKnob;
+    connect(knob, &PanelKnob::turned, screen, &Screen::turned);
+    connect(screen, &Screen::turned, knob, &PanelKnob::show);
+    connect(knob, &PanelKnob::pushed, this, [this](bool down) { screen->hold(Screen::Knob, down); });
+    connect(screen, &Screen::keysChanged, this, [this](int keys) {
+        if (keys) light(); else QTimer::singleShot(250, this, &MainWindow::light);                // Ook een korte druk is te zien
+    });
+    row->addSpacing(10);
+    row->addWidget(knob);
+    row->addSpacing(4);
     keyRow->hide();
     return keyRow;
+}
+
+void MainWindow::light() {
+    const int down = screen->held() | armed | combining;
+    for (auto it = keyButtons.cbegin(); it != keyButtons.cend(); ++it) it.value()->setLit((down & it.key()) == it.key());
+    knob->setLit(down & Screen::Knob);
 }
 
 void MainWindow::arm(int key) {
     if (key == armed) return;
     armed = key;
-    for (auto it = keyButtons.cbegin(); it != keyButtons.cend(); ++it) {
-        QFont font = it.value()->font();
-        font.setBold(it.key() == key);
-        font.setUnderline(it.key() == key);
-        it.value()->setFont(font);
-    }
+    light();
     if (key) status(tr("%1 staat vast: klik nu op de knop die tegelijk ingedrukt moet worden").arg(keyButtons[key]->text()));
     else status(tr("%1: verbonden").arg(targetLabel));
 }
@@ -248,14 +256,17 @@ void MainWindow::combine(int first, int second) {
     if (combining) return;
     // De firmware kent BW + ... en BAND + MODE in deze volgorde
     if (second == Screen::Bandwidth || (second == Screen::Band && first == Screen::Mode)) std::swap(first, second);
-    combining = true;
+    combining = first | second;
+    light();
+    status(tr("%1 + %2 ingedrukt").arg(keyButtons[first]->text(), keyButtons[second]->text()));
     screen->hold(first, true);
     QTimer::singleShot(200, this, [this, second] { screen->hold(second, true); });
-    const int hold = first == Screen::Band ? 2100 : 600;     // Het slot wil 1,5 s
+    const int hold = first == Screen::Band ? 2100 : 700;     // Het slot wil 1,5 s
     QTimer::singleShot(hold, this, [this, first, second] {
-        combining = false;
+        combining = 0;
         screen->hold(second, false);
         screen->hold(first, false);
+        light();
     });
 }
 
@@ -312,12 +323,12 @@ QWidget *MainWindow::buildControls() {
     auto *rows = new QVBoxLayout(controls);
     rows->setContentsMargins(0, 0, 0, 0);
     const auto button = [this](const QString &text, auto action) {
-        auto *b = new QPushButton(text);
+        auto *b = new PanelKey(text);
         connect(b, &QPushButton::clicked, this, action);
         return b;
     };
 
-    stepBox = new QComboBox;
+    stepBox = new PanelChoice;
     stepBox->addItems({tr("Stap: automatisch"), tr("10 / 1 kHz"), tr("100 / 10 kHz"), tr("1 MHz / 100 kHz"), tr("10 / 1 MHz")});
     stepBox->setToolTip(tr("Stapgrootte op FM / op AM"));
     stepBox->setAccessibleName(tr("Stapgrootte"));
@@ -325,7 +336,7 @@ QWidget *MainWindow::buildControls() {
     frequency = new QLineEdit;
     frequency->setPlaceholderText("98,0");
     frequency->setToolTip(tr("FM: 46 t/m 327,1 MHz. AM: 5 t/m 32766 kHz. Boven 210,3 MHz ontvangt de tuner niet overal"));
-    unit = new QComboBox;
+    unit = new PanelChoice;
     unit->addItems({"MHz", "kHz"});
     unit->setAccessibleName(tr("Eenheid"));
     connect(unit, &QComboBox::currentIndexChanged, this, [this](int i) { frequency->setPlaceholderText(i ? "648" : "98,0"); });
@@ -366,29 +377,29 @@ QWidget *MainWindow::buildControls() {
     volume->setAccessibleName(tr("Volume"));
     volume->setToolTip(tr("Volume"));
     connect(volume, &QSlider::valueChanged, this, [this](int value) { if (tuner.on) link.send("Y" + QByteArray::number(value)); });
-    bandwidth = new QComboBox;
+    bandwidth = new PanelChoice;
     bandwidth->setAccessibleName(tr("Bandbreedte"));
     connect(bandwidth, &QComboBox::activated, this, [this] { link.send("W" + bandwidth->currentData().toString().toLatin1()); });
     bandwidth->setMinimumContentsLength(21);
-    modulation = new QComboBox;
+    modulation = new PanelChoice;
     for (auto m : {Tuner::WFM, Tuner::NFM, Tuner::AM, Tuner::SAM, Tuner::USB, Tuner::LSB, Tuner::CW, Tuner::RTTY, Tuner::PSK})
         modulation->addItem(tr("Modulatie: %1").arg(Tuner::modeName(m)), int(m));
     modulation->setAccessibleName(tr("Modulatie"));
     connect(modulation, &QComboBox::activated, this, [this] { link.send("m" + modulation->currentData().toString().toLatin1()); });
     scanButton = button(tr("Scan"), [this] { scan(); });
-    scanRange = new QComboBox;
+    scanRange = new PanelChoice;
     scanRange->addItem(tr("FM-band: 87,5 – 108 MHz"), QPoint(87500, 108000));
     scanRange->addItem(tr("Oost-Europese FM: 65 – 74 MHz"), QPoint(65000, 74000));
     scanRange->addItem(tr("Onder FM: 46 – 87,5 MHz"), QPoint(46000, 87500));
     scanRange->addItem(tr("Boven FM: 108 – 210 MHz"), QPoint(108000, 210000));
     scanRange->addItem(tr("Alles: 46 – 327 MHz"), QPoint(46000, 327000));
     scanRange->setAccessibleName(tr("Bereik van de scan"));
-    mpxButton = button("MPX", [this] {
+    mpxButton = button(tr("MPX-grafiek"), [this] {
         mpxPlot->setVisible(mpxButton->isChecked());
         updateMpx();
     });
     mpxButton->setCheckable(true);
-    mpxButton->setToolTip(tr("Spectrum van het MPX-signaal, zoals BW + BAND op de tuner (alleen op FM)"));
+    mpxButton->setToolTip(tr("Een grote grafiek van het MPX-signaal onder in dit venster (alleen op FM)"));
     auto *second = new QHBoxLayout;
     first->setSpacing(6);
     second->setSpacing(6);
