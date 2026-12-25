@@ -20,7 +20,8 @@ target_link_libraries(tuner PUBLIC Qt6::Widgets Qt6::Network Qt6::SerialPort)
 qt_add_executable(TEF6686Display WIN32 MACOSX_BUNDLE
     src/main.cpp
     src/MainWindow.cpp src/MainWindow.h
-    src/ScanPlot.cpp src/ScanPlot.h)
+    src/ScanPlot.cpp src/ScanPlot.h
+    src/MpxPlot.cpp src/MpxPlot.h)
 target_link_libraries(TEF6686Display PRIVATE tuner)
 if(WIN32)
     enable_language(RC)

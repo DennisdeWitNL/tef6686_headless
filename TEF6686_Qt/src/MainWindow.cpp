@@ -26,6 +26,7 @@
 #include <cmath>
 
 #include "Display.h"
+#include "MpxPlot.h"
 #include "ScanPlot.h"
 
 // kHz per filter; het nummer in de lijst is de keuze (BWset) van de firmware, ook op AM
@@ -40,6 +41,8 @@ MainWindow::MainWindow() {
     display = new Display(tuner);
     display->setMessage(tr("Geen verbinding"));
     plot = new ScanPlot(tuner);
+    mpxPlot = new MpxPlot(tuner);
+    mpxPlot->hide();
     log = new QPlainTextEdit;
     log->setReadOnly(true);
     log->setMaximumBlockCount(300);
@@ -60,6 +63,7 @@ MainWindow::MainWindow() {
     layout->addWidget(bar);
     layout->addWidget(display, 1);
     layout->addWidget(buildControls());
+    layout->addWidget(mpxPlot);
     layout->addWidget(plot);
     layout->addWidget(log);
     setCentralWidget(central);
@@ -95,6 +99,22 @@ MainWindow::MainWindow() {
         showPlot->setChecked(true);
         plot->update();
         status(tr("%1 punten gemeten. Klik in de grafiek om af te stemmen.").arg(tuner.scan.size()));
+    });
+
+    connect(&tuner, &Tuner::mpxMeasured, this, [this] {
+        mpxWait.stop();
+        mpxPlot->measured();
+    });
+    connect(&tuner, &Tuner::mpxAnswered, this, [this](bool possible) {
+        mpxWait.stop();
+        if (possible) return;
+        tuner.mpx = {};
+        mpxPlot->setMessage(tr("De tuner kan het MPX-signaal nu niet meten"));
+    });
+    mpxWait.setSingleShot(true);
+    mpxWait.setInterval(3000);
+    connect(&mpxWait, &QTimer::timeout, this, [this] {
+        mpxPlot->setMessage(tr("Geen antwoord. Zet eerst de nieuwste headless-firmware op de tuner"));
     });
 
     connect(&frame, &QTimer::timeout, display, qOverload<>(&QWidget::update));
@@ -187,6 +207,12 @@ QWidget *MainWindow::buildControls() {
     scanRange->addItem(tr("Boven FM: 108 – 210 MHz"), QPoint(108000, 210000));
     scanRange->addItem(tr("Alles: 46 – 327 MHz"), QPoint(46000, 327000));
     scanRange->setAccessibleName(tr("Bereik van de scan"));
+    mpxButton = button("MPX", [this] {
+        mpxPlot->setVisible(mpxButton->isChecked());
+        updateMpx();
+    });
+    mpxButton->setCheckable(true);
+    mpxButton->setToolTip(tr("Spectrum van het MPX-signaal, zoals BW + BAND op de tuner (alleen op FM)"));
     auto *second = new QHBoxLayout;
     first->setSpacing(6);
     second->setSpacing(6);
@@ -198,6 +224,7 @@ QWidget *MainWindow::buildControls() {
     auto *third = new QHBoxLayout;
     third->setSpacing(6);
     third->addWidget(modulation);
+    third->addWidget(mpxButton);
     third->addStretch();
     third->addWidget(scanRange);
     third->addWidget(scanButton);
@@ -240,6 +267,8 @@ void MainWindow::setCompact(bool on) {
     for (QWidget *widget : {bar, controls, static_cast<QWidget *>(statusBar())}) widget->setVisible(!on);
     plot->setVisible(!on && showPlot->isChecked());
     log->setVisible(!on && showLog->isChecked());
+    mpxPlot->setVisible(!on && mpxButton->isChecked());
+    updateMpx();
     centralWidget()->layout()->setContentsMargins(on ? QMargins() : QMargins(9, 9, 9, 9));
     if (on) {
         const int w = display->width();
@@ -247,6 +276,12 @@ void MainWindow::setCompact(bool on) {
     } else {
         resize(width(), std::max(height(), 760));
     }
+}
+
+void MainWindow::showMpx() {
+    mpxButton->setChecked(true);
+    mpxPlot->show();
+    updateMpx();
 }
 
 void MainWindow::newWindow() {
@@ -422,8 +457,21 @@ void MainWindow::updateControls() {
         unit->setCurrentIndex(wasAM);
     }
     updateModes();
+    updateMpx();
     if (plot->isVisible()) plot->update();
     updateTitle();
+}
+
+// Het spectrum kost veel van de USB-verbinding: alleen vragen als het te zien is
+void MainWindow::updateMpx() {
+    const bool wanted = tuner.on && tuner.khz && tuner.isFM() && mpxButton->isChecked() && !compact->isChecked();
+    if (wanted != mpxOn) {
+        mpxOn = wanted;
+        tuner.mpx = {};
+        link.send(wanted ? "p1" : "p0");
+        if (wanted) mpxWait.start(); else mpxWait.stop();
+        mpxPlot->setMessage(wanted ? tr("Meten…") : !tuner.on ? tr("Geen verbinding") : tr("Het MPX-signaal is er alleen op FM"));
+    }
 }
 
 void MainWindow::updateModes() {

@@ -42,6 +42,7 @@ To try it without a client, open a serial monitor at 115200 baud with a newline 
 | `T98000` | Tune to 98.000 MHz (in kHz; 144 - 27000 kHz selects LW, MW or SW) |
 | `Y100` | Volume, `Y0` mutes |
 | `d1` | Also send what the main screen shows (`$...`, 10 times a second): level, ultrasonic noise and multipath (0.1 %), offset, C/N, deviation (0.1 kHz, on AM the modulation in %), bandwidth and its setting, iMS, EQ, tune mode, muted, band, RDS, bad RDS blocks, squelch, modulation (as `m`), 10 Hz steps below the kHz. `d0` stops it |
+| `p1` | FM only: also send the MPX spectrum, as BW + BAND shows on a display (`p...`, up to 10 times a second): sample rate (Hz), number of samples, polar stereo, pilot and RDS (0.1 kHz), MPX power (0.1 dBr), then two hex digits for every step of rate / samples from 0 Hz: 200 is 75 kHz deviation, a step is 0.5 dB. Answers `p1`, or `p-1` when it is not possible. `p0` stops it |
 | `m0` - `m8` | The modulation: AM, USB, LSB, NFM, CW, RTTY, SAM, FM (wide), PSK31. On LW and MW only AM and SAM, on SW all of them, from 108 MHz all but PSK31, below that only FM. Answers `m-1` when it is not possible |
 | `t<frequency in 10 Hz>` | Tune below 1 kHz, e.g. `t1420050` for 14200.5 kHz. On SW in USB, LSB, CW, RTTY and PSK31, from 108 MHz also in AM and NFM |
 | `X` | Disconnect |

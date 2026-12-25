@@ -63,6 +63,28 @@ private slots:
         QCOMPARE(t.scan.size(), 3);
         QCOMPARE(t.scan[1].level, -3);
     }
+    void mpx() {
+        Tuner t;
+        QSignalSpy answered(&t, &Tuner::mpxAnswered), measured(&t, &Tuner::mpxMeasured);
+        t.receive("p1");
+        t.receive("p-1");
+        QCOMPARE(answered.count(), 2);
+        QVERIFY(answered[0][0].toBool() && !answered[1][0].toBool());
+        const QByteArray bins = "C8" + QByteArray("50").repeated(235);
+        t.receive("p168750,512,0,67,31,-14," + bins);
+        QCOMPARE(measured.count(), 1);
+        QCOMPARE(t.mpx.db.size(), 236);
+        QCOMPARE(t.mpx.db[0], 0.);
+        QCOMPARE(t.mpx.db[1], -60.);
+        QCOMPARE(t.mpx.pilot, 6.7);
+        QCOMPARE(t.mpx.power, -1.4);
+        QVERIFY(qAbs(t.mpx.binKHz * 512 - 168.75) < 1e-9);
+        for (const QByteArray &bad : {QByteArray("p168750,512,0,67,31,-14,") + bins.chopped(1), QByteArray("p168750,0,0,67,31,-14,") + bins,
+                                      QByteArray("p168750,512,0,67,31,-14,"), QByteArray("p1,2"), QByteArray("p")}) t.receive(bad);
+        QCOMPARE(measured.count(), 1);
+        t.reset();
+        QVERIFY(t.mpx.db.isEmpty());
+    }
     void rubbish() {
         Tuner t;
         for (const char *line : {"", "T", "Tabc", "R12", "PZZZZ", "\xff\x01\x80", "$", "S", "U", "Ss1,2"}) t.receive(line);
@@ -114,12 +136,14 @@ private slots:
         server.close();
         Link link;
         QSignalSpy closed(&link, &Link::closed);
-        link.openNetwork("localhost", port, "x");
+        link.openNetwork("127.0.0.1", port, "x");
         QVERIFY(link.isOpen());
-        QTRY_COMPARE(closed.count(), 1);
+        // Windows probeert een geweigerde verbinding een paar keer opnieuw: dat duurt seconden per adres.
+        // Daarom hier één adres (localhost is er twee) en langer wachten dan de 8 s van Link zelf
+        QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 10000);
         QCOMPARE(closed[0][0].toString(), QString("Op dit adres luistert geen tuner"));
         QVERIFY(!link.isOpen());
-        link.openNetwork("localhost", port, "x");            // Meteen weer sluiten mag ook
+        link.openNetwork("127.0.0.1", port, "x");            // Meteen weer sluiten mag ook
         link.close();
         QTest::qWait(50);
         QCOMPARE(closed.count(), 1);

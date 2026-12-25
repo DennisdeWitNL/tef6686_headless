@@ -1,5 +1,6 @@
 #include "comms.h"
 #include "constants.h"
+#include "spectrum.h"
 #include <EEPROM.h>
 #include <ESPmDNS.h>
 #include <lwip/sockets.h>
@@ -1124,6 +1125,9 @@ void XDRGTKRoutine() {
         break;
 
       case 'x':
+#ifdef HEADLESS
+        SpectrumMPXRemote(false);                                         // A new client asks for it itself
+#endif
         DataPrint("OK\n");
         if (band == BAND_FM) {
           DataPrint("T" + String((frequency + ConverterSet * 100) * 10 + radio.getKHz(frequency)) + "\n");
@@ -1139,6 +1143,15 @@ void XDRGTKRoutine() {
 #ifdef HEADLESS
       case 'd':
         displayData = buff[1] == '1';
+        break;
+
+      case 'p':
+        if (buff[1] != '1') {
+          SpectrumMPXRemote(false);
+          DataPrint("p0\n");
+        } else {
+          DataPrint(SpectrumMPXRemote(true) ? "p1\n" : "p-1\n");
+        }
         break;
 
       case 'm':
@@ -1171,6 +1184,7 @@ void XDRGTKRoutine() {
       case 'X':
 #ifdef HEADLESS
         displayData = false;
+        SpectrumMPXRemote(false);
 #endif
         XDRGTKTCP = false;
         XDRGTKUSB = false;
@@ -1236,6 +1250,7 @@ void XDRGTKRoutine() {
 
 #ifdef HEADLESS
   SendDisplayData();
+  SpectrumMPXSend();
 #endif
 
   if (millis() >= signalstatustimer + 66) {

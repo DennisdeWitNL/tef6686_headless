@@ -20,6 +20,11 @@ void SpectrumTouch(uint16_t x, uint16_t y);                                     
 bool SpectrumCovers();                                                                          // The plot hides the meters, so their routines must not draw
 void SpectrumDXStart();                                                                         // DX scan started: snapshot sweep, then the scan fills the plot
 void SpectrumDXShow();                                                                          // BW + MODE during a DX scan: bring the plot back on screen
+#ifdef HEADLESS
+bool SpectrumMPXRemote(bool on);                                                                // The MPX spectrum to the computer; false when it does not apply
+bool SpectrumMPXRemoteActive();
+void SpectrumMPXSend();
+#endif
 void SpectrumDXSample();                                                                        // A DX scan reading for the plot
 
 extern TFTPanel tft;
@@ -49,6 +54,8 @@ extern bool XDRGTKTCP;
 extern bool XDRGTKUSB;
 extern bool XDRMute;
 extern bool XDRScan;
+extern bool seek;
+extern void DataPrint(String string);
 extern byte band;
 extern byte BWset;
 bool SSBActive();

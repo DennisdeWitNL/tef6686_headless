@@ -24,6 +24,13 @@ Met gewone firmware werkt het ook, maar dan blijven onder meer de Δ-meter, CN, 
 - In USB, LSB, CW, RTTY en PSK31 is de automatische stap 100 Hz. De bandbreedtes passen zich aan de modulatie aan.
 - Dit vraagt de nieuwste headless-firmware; met oudere firmware is de keuze grijs.
 
+## MPX-analyser
+De knop *MPX* toont het spectrum van het MPX-signaal, dat je op een tuner met scherm met BW + BAND opent. De firmware meet; het programma tekent.
+- 0 tot 73 kHz, met lijnen bij 19 kHz (piloot), 38 kHz (stereo) en 57 kHz (RDS). 0 dB is 75 kHz zwaai; de onderkant volgt de ruis.
+- Erboven: de zwaai van piloot en RDS, en het MPX-vermogen over de laatste 60 seconden (ITU-R BS.412).
+- Klik in de grafiek om de pieken vast te houden. Met `--mpx` staat de grafiek meteen aan.
+- Alleen op FM, en met een headless-firmware die het commando `p1` kent.
+
 ## Bouwen
 Nodig: Qt 6.5 of nieuwer **met de module Qt Serial Port** (MaintenanceTool → Additional Libraries), CMake en Ninja.
 

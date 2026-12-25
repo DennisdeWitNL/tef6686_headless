@@ -13,6 +13,7 @@ class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
 class QSlider;
+class MpxPlot;
 class ScanPlot;
 
 class MainWindow : public QMainWindow {
@@ -22,6 +23,7 @@ public:
     void setName(const QString &text);
     void connectSerial(const QString &port);
     void connectNetwork(const QString &host, quint16 port, const QString &password);
+    void showMpx();
     static void newWindow();          // Start het programma nog een keer
 
 protected:
@@ -44,22 +46,25 @@ private:
     void tuneFine(qint64 tens);
     void updateModes();
     void scan();
+    void updateMpx();
     void setCompact(bool on);
     void status(const QString &text);
 
     Tuner tuner;
     Link link;
-    QTimer knock, frame, ports;
+    QTimer knock, frame, ports, mpxWait;
     QString target, targetLabel, name;     // target: waaronder naam, volume en venster bewaard worden
     QStringList portList;
     bool wasAM = false;
+    bool mpxOn = false;                    // We hebben de tuner om het MPX-spectrum gevraagd
     int filterKind = -1;                   // Welke lijst er in bandwidth staat
 
     Display *display;
     ScanPlot *plot;
+    MpxPlot *mpxPlot;
     QWidget *bar, *controls;
     QComboBox *source, *stepBox, *bandwidth, *unit, *scanRange, *modulation;
-    QPushButton *toggle, *mono, *ims, *eq, *mute, *scanButton;
+    QPushButton *toggle, *mono, *ims, *eq, *mute, *scanButton, *mpxButton;
     QLineEdit *frequency;
     QSlider *volume;
     QLabel *statusText;

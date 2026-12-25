@@ -57,6 +57,22 @@ try {
   check('iMS aan', await ask('G01', /^\$(?:-?\d+,){8}1,0,/)); await send('G00');
   check('klok in RDS', await until(() => lines.some(l => /^R4/.test(l)), 6000));
   check('mono', await ask('B1', /^SM/)); await send('B0');
+  check('MPX-spectrum aan', await ask('p1', /^p1$/));
+  await sleep(2500);
+  const mpxLine = await ask('', /^p(\d+),(\d+),0,(\d+),(\d+),(-?\d+),([0-9A-F]+)$/);
+  const bins = mpxLine ? mpxLine[6].match(/../g).map(h => parseInt(h, 16)) : [], bin = f => Math.round(f * mpxLine?.[2] / mpxLine?.[1]);
+  const top = (a, b) => Math.max(...bins.slice(bin(a), bin(b) + 1));
+  check('MPX: piloot, stereo en RDS', bins.length === 236 && Math.abs(mpxLine[3] - 67) < 8 && mpxLine[4] > 10 && top(18500, 19500) > top(24000, 28000) + 20
+    && top(34500, 41500) > top(24000, 28000) + 20 && top(55500, 58500) > top(64000, 72000) + 15, mpxLine?.slice(1, 6).join());
+  from = lines.length; await sleep(3000);
+  const seconds = lines.slice(from);
+  check('MPX: tempo, en RDS loopt door', seconds.filter(l => l[0] === 'p').length > 9 && seconds.filter(l => l[0] === 'R').length > 20, `${seconds.filter(l => l[0] === 'p').length} spectra en ${seconds.filter(l => l[0] === 'R').length} RDS-groepen in 3 s`);
+  from = lines.length; await ask('T648', /^T648$/); await sleep(700); const quiet = lines.length; await sleep(700);
+  check('MPX stil op AM', !lines.slice(quiet).some(l => l[0] === 'p'));
+  check('MPX kan niet starten op AM', await ask('p1', /^p-1$/));
+  await ask('T98000', /^T98000$/); check('MPX weer aan op FM', await ask('p1', /^p1$/) && await ask('', /^p\d{6},/));
+  await ask('p0', /^p0$/); from = lines.length; await sleep(500);
+  check('MPX uit', !lines.slice(from).some(l => l[0] === 'p'));
   const weak = await ask('T99000', /^S\w(-?[\d.]+),/); await sleep(500);
   const noise = await ask('', /^S\w(-?[\d.]+),/);
   check('ruis op 99,0', weak && noise && noise[1] < 20, noise?.[1] + ' dBf');

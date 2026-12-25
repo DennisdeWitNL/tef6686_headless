@@ -15,6 +15,12 @@ public:
     };
     enum Mode { AM, USB, LSB, NFM, CW, RTTY, SAM, WFM, PSK, Unknown };   // Zoals DEMOD_... in de firmware
     struct Point { int khz, level; };
+    // Het MPX-spectrum (p...), na het commando p1. 0 dB is 75 kHz zwaai
+    struct Mpx {
+        double binKHz = 0, pilot = 0, rds = 0, power = 0;    // Zwaai in kHz, vermogen in dBr
+        bool polar = false;
+        QVector<double> db;
+    };
 
     explicit Tuner(QObject *parent = nullptr);
     void reset();
@@ -41,6 +47,7 @@ public:
     More more{};
     int badSmooth = 40;              // Foute RDS-blokken, 10 keer het gemiddelde
     QVector<Point> scan;
+    Mpx mpx;
 
     QString pi, ps, rt;
     bool piSure = false, clockFresh = false;
@@ -51,10 +58,13 @@ signals:
     void connected();                // De firmware heeft x met OK beantwoord
     void changed();
     void scanned();
+    void mpxAnswered(bool possible);
+    void mpxMeasured();
     void problem(const QString &text);
 
 private:
     void clearRds();
+    void mpxLine(const QByteArray &rest);
     void rdsGroup(const QByteArray &hex);
     QDateTime clockBase;
 };

@@ -101,8 +101,8 @@ const web = http.createServer((req, res) => {
 const xdr = net.createServer(socket => {
   const salt = Array.from(randomBytes(16), b => String.fromCharCode(97 + b % 26)).join('');
   const expected = createHash('sha1').update(salt + PASSWORD).digest('hex');
-  let display = false;                                       // XDR-GTK krijgt de gegevens voor het display ($) niet, de Qt-app vraagt erom met d1
-  const send = line => { if (line[0] !== '$' || display) socket.write(line + '\n', 'latin1'); };
+  let display = false, mpx = false;                         // XDR-GTK krijgt de gegevens voor het display ($) en het MPX-spectrum (p) niet, de Qt-app vraagt erom met d1 en p1
+  const send = line => { if ((line[0] !== '$' || display) && (line[0] !== 'p' || mpx)) socket.write(line + '\n', 'latin1'); };
   let buffer = '', allowed = false;
   socket.setNoDelay(true);
   send(salt);
@@ -112,7 +112,7 @@ const xdr = net.createServer(socket => {
     if (buffer.length > 200) return socket.destroy();
     for (const line of lines) {
       if (allowed && /^d[01]\s*$/.test(line)) display = line[1] === '1';
-      else if (allowed) fromClient(line);
+      else if (allowed) { if (/^p[01]\s*$/.test(line)) mpx = true; fromClient(line); }
       else if (line.trim() === expected) {
         allowed = true;
         send('o1,0');

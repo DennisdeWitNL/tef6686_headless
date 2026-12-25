@@ -449,6 +449,7 @@ static bool ReadSamples(int8_t *samples, uint32_t clock) {
 
 // False when the patch of this tuner cannot do it
 bool TEF6686::setMPX(bool on) {
+  if (on && Tuner_Rds2_Active()) Rds2Stop();                                                      // It uses the polar decoder, which Tuner_MPX() switches off
   bool fast = Data_Accelerator;
   Data_Accelerator = true;
   bool ok = Tuner_MPX(tunerVersion, on);

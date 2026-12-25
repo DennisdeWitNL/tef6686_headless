@@ -20,6 +20,7 @@ int main(int argc, char *argv[]) {
         {"connect", "Meteen verbinden via het netwerk.", "adres:poort"},
         {"password", "Wachtwoord voor --connect.", "wachtwoord", "password"},
         {"name", "Naam in de titelbalk.", "naam"},
+        {"mpx", "Meteen het MPX-spectrum tonen."},
         {"screenshot", "Bewaar het venster na een aantal seconden als afbeelding en stop (om te testen).", "bestand"},
         {"after", "Aantal seconden voor --screenshot.", "seconden", "5"},
     });
@@ -35,6 +36,7 @@ int main(int argc, char *argv[]) {
         const quint16 port = colon < 0 ? 7373 : where.mid(colon + 1).toUShort();
         window.connectNetwork(colon < 0 ? where : where.left(colon), port, parser.value("password"));
     }
+    if (parser.isSet("mpx")) window.showMpx();
     if (parser.isSet("name")) window.setName(parser.value("name"));
 
 #ifdef Q_OS_MACOS

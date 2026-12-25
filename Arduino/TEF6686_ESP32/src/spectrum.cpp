@@ -587,15 +587,8 @@ static float MpxResponse(float hz) {
   return ratio[points - 1];
 }
 
-static void MpxDraw(unsigned long rate) {
-  if (Tuner_Polar_Locked() != polarView) {                                                      // The lines move: the whole plot and the scale again
-    polarView = !polarView;
-    mpxFull = true;
-    InfoRow(true);
-  }
-  bool redraw = mpxFull;
-  mpxFull = false;
-  static uint8_t votes;                                                                          // Spectra in a row that want another scale
+// The samples to a spectrum, with the values of the strip
+static void MpxMeasure(unsigned long rate) {
   const int n = Tuner_MPX_Samples(), bins = MPX_BINS * n / MPX_SAMPLES;
   const float full = 14540.0f / 256 * n / 4 * 168750.0f / rate;                                 // 75 kHz deviation in a bin, measured with a generator at the rate of 168750 (see Tuner_Deviation())
   const int h = n / 2;
@@ -640,6 +633,30 @@ static void MpxDraw(unsigned long rate) {
     }
     mpxPower = 10 * log10f(75.0f * 75 * sum / count / (1.5f * 19 * 19) + 1e-9f);
   }
+  // A sine of 75 kHz gives 1.5 in total over the bins of its window
+  const float bin = float(rate) / n;
+  auto deviation = [&](float from, float to) {
+    float sum = 0;
+    for (int k = ceilf(from / bin); k <= int(to / bin) && k < bins; k++) sum += work->power[k];
+    return 75 * sqrtf(sum / 1.5f);
+  };
+  const float pilot = polarView ? 31250 : 19000;
+  pilotKHz = deviation(pilot - 2.5f * bin, pilot + 2.5f * bin);
+  rdsKHz = deviation(54600, 59400);
+}
+
+static void MpxDraw(unsigned long rate) {
+  if (Tuner_Polar_Locked() != polarView) {                                                      // The lines move: the whole plot and the scale again
+    polarView = !polarView;
+    mpxFull = true;
+    InfoRow(true);
+  }
+  bool redraw = mpxFull;
+  mpxFull = false;
+  static uint8_t votes;                                                                          // Spectra in a row that want another scale
+  const int n = Tuner_MPX_Samples(), bins = MPX_BINS * n / MPX_SAMPLES;
+  const float bin = float(rate) / n;
+  MpxMeasure(rate);
   // The bottom of the plot follows the noise floor: the level that 10 % of the spectrum stays under, with 3 dB room
   {
     float *sorted = work->re;                                                                     // Free after the spectrum is made, and large enough
@@ -663,16 +680,6 @@ static void MpxDraw(unsigned long rate) {
       votes = 0;
     }
   }
-  // A sine of 75 kHz gives 1.5 in total over the bins of its window
-  const float bin = float(rate) / n;
-  auto deviation = [&](float from, float to) {
-    float sum = 0;
-    for (int k = ceilf(from / bin); k <= int(to / bin) && k < bins; k++) sum += work->power[k];
-    return 75 * sqrtf(sum / 1.5f);
-  };
-  const float pilot = polarView ? 31250 : 19000;
-  pilotKHz = deviation(pilot - 2.5f * bin, pilot + 2.5f * bin);
-  rdsKHz = deviation(54600, 59400);
   uint16_t pixels[PLOT_ROWS * MPX_BLOCK];
   int leftBefore = -1, leftNow = -1;                                                            // The top row of the column on the left, before and now
   for (int x = 0; x < PLOT_COLUMNS; x += MPX_BLOCK) {
@@ -746,6 +753,66 @@ static void MpxStep() {
     took = millis() - now;
   } while (millis() - start + took <= MPX_TIME && !rotary && !Buttons());
 }
+
+#ifdef HEADLESS
+// The same measurement without a display: the command p of comms.cpp sends it to a program on the computer
+static bool mpxRemote;
+
+bool SpectrumMPXRemoteActive() { return mpxRemote; }
+
+bool SpectrumMPXRemote(bool on) {
+  if (mpxRemote) {
+    if (OnFM()) radio.setMPX(false);                                                            // On AM another patch uses this memory
+    mpxRemote = false;
+    free(work);
+    work = nullptr;
+  }
+  if (!on) return true;
+  if (!OnFM() || work || scandxmode || XDRScan) return false;
+  work = (MpxWork*)malloc(sizeof(MpxWork));
+  if (!work) return false;
+  if (!radio.setMPX(true)) {                                                                    // Not with this tuner
+    free(work);
+    work = nullptr;
+    return false;
+  }
+  mpxRemote = true;
+  MpxRestart();
+  return true;
+}
+
+// One spectrum in each pass of the main loop, and their average to the computer 10 times a second: p, sample rate,
+// samples, polar stereo, pilot and RDS (0.1 kHz), MPX power (0.1 dBr), and every bin as two hex digits:
+// 200 is 75 kHz deviation, a step is 0.5 dB
+void SpectrumMPXSend() {
+  static unsigned long sent = 0;
+  if (!mpxRemote || !OnFM() || scandxmode || seek || XDRScan) return;
+  unsigned long rate;
+  if (drawnFreq != Current() || drawnBand != band) {
+    MpxRestart();
+    radio.readMPX(work->samples, rate);                                                         // Still of the station before
+    return;
+  }
+  if (!radio.readMPX(work->samples, rate)) return;
+  polarView = Tuner_Polar_Locked();
+  MpxMeasure(rate);
+  if (millis() - sent < 100) return;
+  sent = millis();
+  const int n = Tuner_MPX_Samples(), bins = MPX_BINS * n / MPX_SAMPLES;
+  char text[64];
+  snprintf(text, sizeof(text), "p%lu,%d,%d,%ld,%ld,%ld,", rate, n, polarView, lroundf(pilotKHz * 10), lroundf(rdsKHz * 10), lroundf(mpxPower * 10));
+  String line;
+  line.reserve(strlen(text) + 2 * bins + 2);
+  line = text;
+  for (int k = 0; k < bins; k++) {
+    const int value = constrain((int)lroundf(200 + 20 * log10f(work->power[k] + 1e-12f)), 0, 255);
+    line += "0123456789ABCDEF"[value >> 4];
+    line += "0123456789ABCDEF"[value & 15];
+  }
+  line += '\n';
+  DataPrint(line);
+}
+#endif
 
 // Every way to leave the plot ends here
 static void Hide() {

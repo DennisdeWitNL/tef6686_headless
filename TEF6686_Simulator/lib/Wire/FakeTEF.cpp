@@ -5,7 +5,7 @@
 #include <esp_flash.h>
 
 static const uint8_t FM = 0x20, AM = 0x21, APPL = 0x40, MEMORY = 0xFA;
-static const uint16_t CELL_KHZ = 0x1D03, CELL_GAIN = 0x18A0, CELL_RATE = 0x0CA6, CELL_HIGH = 0x1D2E, CELL_LOW = 0x1D2F;
+static const uint16_t CELL_KHZ = 0x1D03, CELL_GAIN = 0x18A0, CELL_RATE = 0x0CA6, CELL_HIGH = 0x1D2E, CELL_LOW = 0x1D2F, CELL_MPX = 0x1D32;
 static const uint16_t CELL_STRENGTH = 0x04A8, CELL_PHASE = 0x050F, CELL_LEVEL_AM = 0x0526;
 
 static uint8_t last[8];
@@ -149,6 +149,25 @@ static void QualityAnswer(uint8_t *data, size_t length) {
   Put(data, length, 6, s ? 700 + Noise(250) : 300);
 }
 
+// Het MPX-signaal voor het commando p: 512 samples van 8 bits, 168750 per seconde. 56,8 is 75 kHz zwaai
+static int8_t mpx[512];
+
+static void SampleMpx() {
+  const FmStation *s = StationFM();
+  const float t0 = (esp_random() % 1000000) / 1e6f, turn = 2 * PI / 168750, unit = 56.8f / 75;
+  const float phase = 2 * PI * t0, bit = esp_random() & 1 ? 1 : -1;
+  for (int i = 0; i < 512; i++) {
+    const float w = i * turn;
+    float v = Noise(100) / (s ? 200.0f : 5.0f);
+    if (s) {
+      v += 25 * sinf(1000 * w + phase) + 10 * sinf(5000 * w + 2 * phase);
+      if (s->stereo) v += 6.75f * sinf(19000 * w + phase) + 12 * sinf(3000 * w + phase) * sinf(38000 * w + 2 * phase);
+      if (s->pi) v += 4 * bit * sinf(1187.5f * w + phase) * sinf(57000 * w + 3 * phase);
+    }
+    mpx[i] = constrain((int)lroundf(v * unit), -128, 127);
+  }
+}
+
 static uint16_t ReadCell(uint16_t address) {
   static uint16_t phase = 0;
   int level = Level();
@@ -182,6 +201,7 @@ void FakeTEF::command(const uint8_t *data, size_t length) {
   else if (module == MEMORY && number == 2 && length >= 9) {
     const uint16_t cell = Word(data + 5), value = Word(data + 7);
     if (cell == CELL_KHZ) khz = data[8];
+    if (cell == CELL_MPX - 1 && value) SampleMpx();
     // Tuner_Patch_Mode(): de laatste van deze cellen wordt boven 108 MHz overgeslagen
     if (cell == 0x0EA0 + 48) air = true;
     if (cell == 0x0EA0 + 46) ssb = value == 0x824B;
@@ -214,6 +234,10 @@ void FakeTEF::answer(uint8_t *data, size_t length) {
   else if (module == FM && number == 133) {
     const FmStation *s = StationFM();
     Put(data, length, 0, s && s->stereo && LevelFM(*s) > 150 ? 0x8000 : 0);
+  }
+  else if (module == MEMORY && number == 0x81) {     // 4 woorden tegelijk
+    const int at = (Word(last + 5) - CELL_MPX) * 2;
+    if (at >= 0 && at + length <= sizeof(mpx)) memcpy(data, mpx + at, length);
   }
   else if (module == MEMORY && number == 0x82) Put(data, length, 0, ReadCell(Word(last + 5)));
 }

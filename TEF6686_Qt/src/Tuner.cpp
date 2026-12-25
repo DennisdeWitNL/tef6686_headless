@@ -13,6 +13,7 @@ void Tuner::reset() {
     more = {};
     badSmooth = 40;
     scan.clear();
+    mpx = {};
     clockAt.invalidate();
     clearRds();
 }
@@ -100,6 +101,31 @@ void Tuner::rdsGroup(const QByteArray &hex) {
     }
 }
 
+void Tuner::mpxLine(const QByteArray &rest) {
+    const QList<QByteArray> parts = rest.split(',');
+    if (parts.size() == 1) {                                 // Het antwoord op p1 of p0
+        if (rest == "1" || rest == "-1") emit mpxAnswered(rest == "1");
+        return;
+    }
+    if (parts.size() != 7) return;
+    int v[6];
+    for (int i = 0; i < 6; i++) {
+        bool ok = false;
+        v[i] = parts[i].toInt(&ok);
+        if (!ok) return;
+    }
+    const QByteArray bins = QByteArray::fromHex(parts[6]);
+    if (v[0] <= 0 || v[1] <= 0 || bins.size() < 16 || bins.size() * 2 != parts[6].size()) return;
+    mpx.binKHz = v[0] / 1000. / v[1];
+    mpx.polar = v[2];
+    mpx.pilot = v[3] / 10.;
+    mpx.rds = v[4] / 10.;
+    mpx.power = v[5] / 10.;
+    mpx.db.clear();
+    for (char bin : bins) mpx.db << (quint8(bin) - 200) / 2.;
+    emit mpxMeasured();
+}
+
 void Tuner::receive(const QByteArray &raw) {
     const QByteArray line = raw.trimmed();
     if (line.isEmpty()) return;
@@ -153,6 +179,9 @@ void Tuner::receive(const QByteArray &raw) {
         break;
     case 'm':
         if (number && value < 0) emit problem(tr("deze modulatie kan niet op deze frequentie"));
+        break;
+    case 'p':
+        mpxLine(rest);
         break;
     case 'P':
         if (const auto m = station.match(QString::fromLatin1(rest)); m.hasMatch()) {

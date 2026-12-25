@@ -110,6 +110,9 @@ void LogoTick() {
         }
       }
       if (Tuner_Polar_Locked() || spectrumvisible) break;                                       // Polar stereo never comes with RDS2
+#ifdef HEADLESS
+      if (SpectrumMPXRemoteActive()) break;
+#endif
       if (Rds2Cycle(0x0E, 3000)) {                                                              // Streams 1 to 3
         state = PROBE;
         since = millis();
