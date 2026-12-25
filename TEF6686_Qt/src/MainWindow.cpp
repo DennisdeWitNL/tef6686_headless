@@ -12,6 +12,7 @@
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPlainTextEdit>
@@ -28,6 +29,7 @@
 #include "Display.h"
 #include "MpxPlot.h"
 #include "ScanPlot.h"
+#include "Screen.h"
 
 // kHz per filter; het nummer in de lijst is de keuze (BWset) van de firmware, ook op AM
 static const int BANDWIDTHS[] = {0, 56, 64, 72, 84, 97, 114, 133, 151, 168, 184, 200, 217, 236, 254, 287, 311, 48, 42, 36, 32, 28};
@@ -40,6 +42,8 @@ static const QList<Filter> CW_FILTERS = {{1, "0,2"}, {2, "1,5"}, {3, "2,1"}, {4,
 MainWindow::MainWindow() {
     display = new Display(tuner);
     display->setMessage(tr("Geen verbinding"));
+    screen = new Screen;
+    screen->hide();
     plot = new ScanPlot(tuner);
     mpxPlot = new MpxPlot(tuner);
     mpxPlot->hide();
@@ -62,6 +66,8 @@ MainWindow::MainWindow() {
     auto *layout = new QVBoxLayout(central);
     layout->addWidget(bar);
     layout->addWidget(display, 1);
+    layout->addWidget(screen, 1);
+    layout->addWidget(buildKeys());
     layout->addWidget(buildControls());
     layout->addWidget(mpxPlot);
     layout->addWidget(plot);
@@ -75,6 +81,7 @@ MainWindow::MainWindow() {
     connect(display, &Display::wheelStep, this, &MainWindow::step);
     connect(plot, &ScanPlot::tune, this, &MainWindow::tune);
     connect(&link, &Link::line, this, [this](const QByteArray &line) {
+        if (line.startsWith('#') || line == "k" || line == "sb" || line == "sk" || line == "s1" || line == "s0") return screenLine(line);
         if (log->isVisible() && !line.isEmpty()) log->appendPlainText(QString::fromLatin1(line.left(200)));
         tuner.receive(line);
     });
@@ -91,7 +98,44 @@ MainWindow::MainWindow() {
         link.send("d1");                                     // Ook de gegevens voor het display
         link.send("Y" + QByteArray::number(volume->value()));
         status(tr("%1: verbonden").arg(targetLabel));
+        askScreen();
     });
+    connect(&link, &Link::received, &silence, qOverload<>(&QTimer::start));
+    screenWait.setSingleShot(true);
+    connect(&screenWait, &QTimer::timeout, this, [this] {
+        if (stage == TrySpeed) {                             // De USB-chip kan het niet aan: de tuner gaat na 2 s zelf terug
+            link.setSpeed(115200);
+            stage = AskSpeed;
+            screenWait.start(2500);
+        } else if (stage == AskSpeed && screen->property("slow").toBool()) {
+            stage = AskScreen;
+            link.send("s1");
+            screenWait.start(4000);
+        } else if (stage != Mirroring) {
+            stage = Idle;
+            showScreen(false);
+            status(tr("%1: verbonden. Voor het echte scherm is de nieuwste headless-firmware nodig").arg(targetLabel));
+        }
+    });
+    alive.setInterval(500);                                  // Teken van leven, en de toetsen nog eens
+    connect(&alive, &QTimer::timeout, this, [this] { link.send("k" + QByteArray::number(screen->held())); });
+    silence.setSingleShot(true);
+    silence.setInterval(10000);
+    connect(&silence, &QTimer::timeout, this, [this] {       // De tuner is opnieuw gestart, of de computer heeft geslapen
+        if (stage != Mirroring) return;
+        showScreen(false);
+        stage = Idle;
+        link.setSpeed(115200);
+        tuner.reset();
+        display->setMessage(tr("Verbinden..."));
+        status(tr("%1: wachten op antwoord van de tuner…").arg(targetLabel));
+        link.send("x");
+        knock.start(1000);
+    });
+    connect(screen, &Screen::keysChanged, this, [this](int keys) { link.send("k" + QByteArray::number(keys)); });
+    connect(screen, &Screen::turned, this, [this](int clicks) { link.send("r" + QByteArray::number(clicks)); });
+    connect(screen, &Screen::touched, this, [this](int x, int y) { link.send("q" + QByteArray::number(x) + "," + QByteArray::number(y)); });
+    connect(screen, &Screen::released, this, [this] { link.send("q"); });
     connect(&tuner, &Tuner::problem, this, [this](const QString &text) { status(targetLabel + ": " + text); });
     connect(&tuner, &Tuner::changed, this, &MainWindow::updateControls);
     connect(&tuner, &Tuner::scanned, this, [this] {
@@ -129,6 +173,134 @@ MainWindow::MainWindow() {
     showPlot->setChecked(settings.value("plot", false).toBool());
     plot->setVisible(showPlot->isChecked());
     log->hide();
+}
+
+// De knoppen die op een tuner met scherm zitten. Ingedrukt houden werkt, een combinatie staat in het menu
+QWidget *MainWindow::buildKeys() {
+    keyRow = new QWidget;
+    auto *row = new QHBoxLayout(keyRow);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(6);
+    const auto key = [this, row](const QString &text, int code, const QString &tip) {
+        auto *b = new QPushButton(text);
+        b->setFocusPolicy(Qt::NoFocus);
+        b->setToolTip(tip + tr("\nRechtsklik of Shift-klik: vastzetten, en klik dan op de knop die tegelijk moet"));
+        b->setObjectName(text);
+        keyButtons[code] = b;
+        // Vastzetten is nog niet indrukken: anders telt de eerste knop als lang ingedrukt voordat de tweede erbij is
+        b->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(b, &QPushButton::customContextMenuRequested, this, [this, code] { arm(armed == code ? 0 : code); });
+        connect(b, &QPushButton::pressed, this, [this, code] {
+            if (!armed && QApplication::keyboardModifiers().testFlag(Qt::ShiftModifier)) return arm(code);
+            const int first = armed;
+            arm(0);
+            if (!first) screen->hold(code, true);
+            else if (first != code) combine(first, code);
+        });
+        connect(b, &QPushButton::released, this, [this, code] { if (!combining) screen->hold(code, false); });
+        row->addWidget(b);
+    };
+    const auto turn = [this, row](const QString &text, int clicks, const QString &name) {
+        auto *b = new QPushButton(text);
+        b->setFocusPolicy(Qt::NoFocus);
+        b->setAutoRepeat(true);
+        b->setAccessibleName(name);
+        b->setToolTip(name);
+        connect(b, &QPushButton::clicked, this, [this, clicks] { emit screen->turned(clicks); });
+        row->addWidget(b);
+    };
+    key("BAND", Screen::Band, tr("Band; lang: uitgebreide RDS, op AM scherm uit (toets B)"));
+    key("MODE", Screen::Mode, tr("Afstemwijze; lang: menu (toets M)"));
+    key("BW", Screen::Bandwidth, tr("Bandbreedte; lang: stereo of mono op FM (toets W)"));
+    turn("↺", -1, tr("Draaiknop terug (pijl omlaag, scrollwiel)"));
+    key(tr("Draaiknop"), Screen::Knob, tr("Op de draaiknop drukken (Enter)"));
+    turn("↻", 1, tr("Draaiknop verder (pijl omhoog, scrollwiel)"));
+    auto *more = new QPushButton(tr("Combinatie"));
+    more->setFocusPolicy(Qt::NoFocus);
+    auto *menu = new QMenu(more);
+    menu->addAction(tr("BW + BAND: MPX-spectrum, of de banden op korte golf"), this, [this] { combine(Screen::Bandwidth, Screen::Band); });
+    menu->addAction(tr("BW + MODE: bandspectrum"), this, [this] { combine(Screen::Bandwidth, Screen::Mode); });
+    menu->addAction(tr("BAND + MODE: toetsen op slot"), this, [this] { combine(Screen::Band, Screen::Mode); });
+    more->setMenu(menu);
+    row->addWidget(more);
+    keyRow->hide();
+    return keyRow;
+}
+
+void MainWindow::arm(int key) {
+    if (key == armed) return;
+    armed = key;
+    for (auto it = keyButtons.cbegin(); it != keyButtons.cend(); ++it) {
+        QFont font = it.value()->font();
+        font.setBold(it.key() == key);
+        font.setUnderline(it.key() == key);
+        it.value()->setFont(font);
+    }
+    if (key) status(tr("%1 staat vast: klik nu op de knop die tegelijk ingedrukt moet worden").arg(keyButtons[key]->text()));
+    else status(tr("%1: verbonden").arg(targetLabel));
+}
+
+void MainWindow::combine(int first, int second) {
+    if (combining) return;
+    // De firmware kent BW + ... en BAND + MODE in deze volgorde
+    if (second == Screen::Bandwidth || (second == Screen::Band && first == Screen::Mode)) std::swap(first, second);
+    combining = true;
+    screen->hold(first, true);
+    QTimer::singleShot(200, this, [this, second] { screen->hold(second, true); });
+    const int hold = first == Screen::Band ? 2100 : 600;     // Het slot wil 1,5 s
+    QTimer::singleShot(hold, this, [this, first, second] {
+        combining = false;
+        screen->hold(second, false);
+        screen->hold(first, false);
+    });
+}
+
+void MainWindow::askScreen() {
+    screen->setProperty("slow", false);
+    if (!mirror->isChecked()) return;
+    if (link.isSerial()) {
+        stage = AskSpeed;
+        link.send("sb");
+        screenWait.start(2000);
+    } else {
+        stage = AskScreen;
+        link.send("s1");
+        screenWait.start(4000);
+    }
+}
+
+void MainWindow::screenLine(const QByteArray &line) {
+    if (line.startsWith('#')) {
+        if (stage == Mirroring && !screen->receive(line)) {  // Een beschadigde regel: vraag het hele scherm opnieuw
+            stage = AskScreen;
+            link.send("s1");
+            screenWait.start(4000);
+        }
+    } else if (line == "sb" && stage == AskSpeed) {
+        stage = TrySpeed;
+        screen->setProperty("slow", true);
+        link.setSpeed(921600);
+        QTimer::singleShot(100, this, [this] { if (stage == TrySpeed) link.send("k0"); });
+        screenWait.start(1000);
+    } else if (line == "sk" && stage == TrySpeed) {
+        stage = AskScreen;
+        link.send("s1");
+        screenWait.start(4000);
+    } else if (line == "s1" && stage == AskScreen) {
+        screenWait.stop();
+        stage = Mirroring;
+        screen->clear();
+        showScreen(true);
+    }
+}
+
+void MainWindow::showScreen(bool on) {
+    if (!on) arm(0);
+    if (on) alive.start(); else alive.stop();
+    display->setVisible(!on);
+    screen->setVisible(on);
+    keyRow->setVisible(on && !compact->isChecked());
+    if (on) screen->setFocus();
 }
 
 QWidget *MainWindow::buildControls() {
@@ -255,6 +427,18 @@ void MainWindow::buildMenus() {
         setWindowFlag(Qt::WindowStaysOnTopHint, on);
         show();
     });
+    mirror = view->addAction(tr("&Scherm van de tuner"));
+    mirror->setCheckable(true);
+    mirror->setChecked(true);
+    connect(mirror, &QAction::toggled, this, [this](bool on) {
+        if (!tuner.on) return;
+        if (on) return askScreen();
+        screenWait.stop();
+        stage = Idle;
+        showScreen(false);
+        link.send("s0");                                     // De tuner gaat daarna terug naar de gewone snelheid
+        link.setSpeed(115200);
+    });
     showPlot = view->addAction(tr("&Bandscan"));
     showPlot->setCheckable(true);
     connect(showPlot, &QAction::toggled, this, [this](bool on) { plot->setVisible(on && !compact->isChecked()); });
@@ -268,10 +452,11 @@ void MainWindow::setCompact(bool on) {
     plot->setVisible(!on && showPlot->isChecked());
     log->setVisible(!on && showLog->isChecked());
     mpxPlot->setVisible(!on && mpxButton->isChecked());
+    keyRow->setVisible(!on && stage == Mirroring);
     updateMpx();
     centralWidget()->layout()->setContentsMargins(on ? QMargins() : QMargins(9, 9, 9, 9));
     if (on) {
-        const int w = display->width();
+        const int w = (stage == Mirroring ? static_cast<QWidget *>(screen) : display)->width();
         QTimer::singleShot(0, this, [this, w] { resize(w, w * 3 / 4 + height() - centralWidget()->height()); });
     } else {
         resize(width(), std::max(height(), 760));
@@ -348,6 +533,9 @@ void MainWindow::begin(const QString &key, const QString &label) {
     if (link.isOpen()) link.close();
     knock.stop();
     tuner.reset();
+    stage = Idle;
+    screenWait.stop();
+    showScreen(false);
     target = "tuners/" + key;
     targetLabel = label;
     QSettings settings;
@@ -379,6 +567,10 @@ void MainWindow::finish(const QString &text) {
     if (!target.isEmpty()) QSettings().setValue(target + "/volume", volume->value());
     knock.stop();
     tuner.reset();
+    stage = Idle;
+    screenWait.stop();
+    silence.stop();
+    showScreen(false);
     target.clear();
     name.clear();
     display->setMessage(tr("Geen verbinding"));

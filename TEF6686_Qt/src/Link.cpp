@@ -92,10 +92,11 @@ void Link::tryNextAddress(const QString &problem) {
 
 void Link::read() {
     buffer += device->readAll();
+    emit received();
     if (buffer.size() > 100000) buffer.clear();              // Geen tuner: hier komen nooit regels uit
     qsizetype end;
     while (device && (end = buffer.indexOf('\n')) >= 0) {
-        const QByteArray text = buffer.left(end).trimmed();
+        const QByteArray text = buffer.startsWith('#') ? buffer.left(end) : buffer.left(end).trimmed();
         buffer.remove(0, end + 1);
         if (usable) {
             emit line(text);
@@ -114,6 +115,12 @@ void Link::read() {
 
 void Link::send(const QByteArray &text) {
     if (usable) device->write(text + '\n');
+}
+
+void Link::setSpeed(qint32 baud) {
+    if (!serial || serial->baudRate() == baud) return;
+    serial->waitForBytesWritten(200);
+    serial->setBaudRate(baud);
 }
 
 void Link::close() {

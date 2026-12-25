@@ -165,7 +165,7 @@ extern mem presets[];
 
 // The frequency scale of the MPX plot, in the measurement strip
 static void MpxScale() {
-  TFT_eSprite &row = FullLineSprite;
+  FontSprite &row = FullLineSprite;
   uint8_t datum = row.getTextDatum();
   row.fillSprite(BackgroundColor);
   row.setTextDatum(TL_DATUM);
@@ -213,7 +213,7 @@ static void InfoRow(bool force) {
   if (!force && key == previousInfo) return;
   previousInfo = key;
 
-  TFT_eSprite &row = FullLineSprite;
+  FontSprite &row = FullLineSprite;
   uint8_t datum = row.getTextDatum();
   row.fillSprite(BackgroundColor);
   row.setTextDatum(TL_DATUM);

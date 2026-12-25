@@ -591,7 +591,45 @@ static void SendDisplayData() {
 }
 #endif
 
+#ifdef HEADLESS
+// The mirrored screen may not lose a byte, unlike TcpPrint(): wait for a slow client, but not for one that is gone
+void RemoteSend(const uint8_t *data, size_t length) {
+  if (XDRGTKUSB) Serial.write(data, length);
+  if (!XDRGTKTCP) return;
+  const unsigned long start = millis();
+  size_t done = 0;
+  while (done < length && RemoteClient.connected()) {
+    tcpFlushPending();
+    const int sent = _tcpPending.length() ? 0 : send(RemoteClient.fd(), data + done, length - done, MSG_DONTWAIT);
+    if (sent > 0) {
+      done += sent;
+    } else if (millis() - start > 3000) {
+      RemoteClient.stop();
+    } else {
+      vTaskDelay(1);
+    }
+  }
+}
+
+int RemoteReceive() {
+  if (XDRGTKUSB && Serial.available() > 0) return Serial.read();
+  if (XDRGTKTCP && RemoteClient.available() > 0) return RemoteClient.read();
+  return -1;
+}
+#endif
+
 void XDRGTKRoutine() {
+#ifdef HEADLESS
+  for (char c; !XDRGTKdata && RemoteRead(c);) {
+    if (buff_pos < 16 && c != '\n') {
+      buff[buff_pos++] = c;
+    } else {
+      buff[buff_pos] = '\0';
+      buff_pos = 0;
+      XDRGTKdata = true;
+    }
+  }
+#else
   if (XDRGTKUSB) {
     while (Serial.available() > 0) {
       char c = Serial.read();
@@ -619,6 +657,7 @@ void XDRGTKRoutine() {
       }
     }
   }
+#endif
 
   if (XDRGTKdata) {
     switch (buff[0])

@@ -38,7 +38,7 @@ static const char textChars[] = "fmdx.org";
 static const byte TEXT_LEN = sizeof(textChars) - 1;
 static byte textFade[TEXT_LEN];
 static int textX[TEXT_LEN];
-static TFT_eSprite pillSprite = TFT_eSprite(&tft);
+static PanelSprite pillSprite = PanelSprite(&tft);
 
 static void polar(float r, int angle, int &x, int &y) {
   float a = angle * DEG_TO_RAD;

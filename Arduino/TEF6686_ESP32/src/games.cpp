@@ -1769,7 +1769,7 @@ static const uint16_t burstSprite[SH] = {0x488, 0x251, 0x102, 0x804, 0x102, 0x25
 static const uint16_t shieldShape[8] = {0x1FC, 0x3FE, 0x7FF, 0x7FF, 0x7FF, 0x7FF, 0x78F, 0x707};
 static const uint16_t invColor[3] = {0x07FF, 0xFFE0, 0x07E0}, CANNON_COLOR = 0x07E0, SHIELD_COLOR = 0x07E0, UFO_COLOR = 0xF81F;
 
-static TFT_eSprite spr = TFT_eSprite(&tft);
+static PanelSprite spr = PanelSprite(&tft);
 static bool alive[INV_ROWS][INV_COLS];
 static int formX, formY, formDir;
 static byte frame, aliveCount, level, lives;
@@ -2373,7 +2373,7 @@ static bool faceRight, onGround;
 static uint16_t score, scoreShown;
 static Enemy *en;                             // MAX_ENEMIES
 static byte enCount;
-static TFT_eSprite band = TFT_eSprite(&tft);
+static PanelSprite band = PanelSprite(&tft);
 
 // A one bit image, MSB left, rows r0 to r1 - 1, on the screen or on the band sprite
 template <typename T>

@@ -43,6 +43,10 @@ To try it without a client, open a serial monitor at 115200 baud with a newline 
 | `Y100` | Volume, `Y0` mutes |
 | `d1` | Also send what the main screen shows (`$...`, 10 times a second): level, ultrasonic noise and multipath (0.1 %), offset, C/N, deviation (0.1 kHz, on AM the modulation in %), bandwidth and its setting, iMS, EQ, tune mode, muted, band, RDS, bad RDS blocks, squelch, modulation (as `m`), 10 Hz steps below the kHz. `d0` stops it |
 | `p1` | FM only: also send the MPX spectrum, as BW + BAND shows on a display (`p...`, up to 10 times a second): sample rate (Hz), number of samples, polar stereo, pilot and RDS (0.1 kHz), MPX power (0.1 dBr), then two hex digits for every step of rate / samples from 0 Hz: 200 is 75 kHz deviation, a step is 0.5 dB. Answers `p1`, or `p-1` when it is not possible. `p0` stops it |
+| `s1` | Send the screen: everything the firmware would draw on a display, as lines that start with `#` (binary, the format is in `src/remote.cpp`). Answers `s1`. `s0` stops it. Over USB, `sb` first asks for 921600 baud: answers `sb`, then `sk` at the new speed after a `k`; without one within 2 s it goes back to 115200 |
+| `k<n>` | The keys that are down, added up: 1 BAND, 2 MODE, 4 BW, 8 the encoder. Repeat it at least every 2 s as a sign of life; answers `k`. Without any `s`, `k`, `r`, `q` or other command for 6 s the screen stops |
+| `r<n>` | Turn the encoder n clicks, `r-1` the other way |
+| `q<x>,<y>` | Touch the screen at 0 - 319, 0 - 239. `q` releases it |
 | `m0` - `m8` | The modulation: AM, USB, LSB, NFM, CW, RTTY, SAM, FM (wide), PSK31. On LW and MW only AM and SAM, on SW all of them, from 108 MHz all but PSK31, below that only FM. Answers `m-1` when it is not possible |
 | `t<frequency in 10 Hz>` | Tune below 1 kHz, e.g. `t1420050` for 14200.5 kHz. On SW in USB, LSB, CW, RTTY and PSK31, from 108 MHz also in AM and NFM |
 | `X` | Disconnect |

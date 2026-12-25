@@ -12,11 +12,12 @@ import path from 'node:path';
 const ROOT = import.meta.dirname;
 const TOOLS = path.join(ROOT, '.tools');
 const HOST = '127.0.0.1';
+const FLASH = process.env.FLASH || path.join(ROOT, 'flash.bin');    // Elke simulator zijn eigen bestand
 const WEB_PORT = Number(process.env.WEB_PORT || 8686);
 const XDR_PORT = Number(process.env.XDR_PORT || 7373);
 const PASSWORD = process.env.XDR_PASSWORD || 'password';
 
-if (!existsSync(path.join(ROOT, 'flash.bin'))) {
+if (!existsSync(FLASH)) {
   console.error('Nog niet gebouwd. Voer eerst uit: python3 setup.py');
   process.exit(1);
 }
@@ -26,14 +27,14 @@ const clock = Buffer.alloc(12);
 clock.write('SIMT', 'latin1');
 clock.writeUInt32LE(Math.floor(Date.now() / 1000), 4);
 clock.writeInt32LE(Math.round(-new Date().getTimezoneOffset() / 30), 8);    // Halve uren
-const flash = openSync(path.join(ROOT, 'flash.bin'), 'r+');
+const flash = openSync(FLASH, 'r+');
 writeSync(flash, clock, 0, clock.length, 0xE000);
 closeSync(flash);
 
 // ---- Emulator ----
 const qemu = spawn(path.join(TOOLS, 'qemu/bin/qemu-system-xtensa'), [
   '-machine', 'esp32', '-m', '4M', '-display', 'none', '-monitor', 'none', '-serial', 'stdio',
-  '-drive', `file=${path.join(ROOT, 'flash.bin')},if=mtd,format=raw`,
+  '-drive', `file=${FLASH},if=mtd,format=raw`,
   '-global', 'driver=timer.esp32.timg,property=wdt_disable,value=true',
 ], { env: { ...process.env, DYLD_LIBRARY_PATH: path.join(TOOLS, 'lib') }, stdio: ['pipe', 'pipe', 'inherit'] });
 
@@ -70,6 +71,10 @@ function fromClient(line) {
   if (connected) toFirmware(line);
 }
 
+// Het scherm van de firmware (#) en de antwoorden daarbij: alleen voor wie erom vraagt, met s1
+const isScreen = line => /^(#|k\s*$|s[01bk]\s*$)/.test(line);
+const mirrors = new Set();
+
 // ---- Webpagina: Server-Sent Events heen, POST terug ----
 const allowedHosts = new Set([`localhost:${WEB_PORT}`, `127.0.0.1:${WEB_PORT}`]);
 const web = http.createServer((req, res) => {
@@ -85,7 +90,7 @@ const web = http.createServer((req, res) => {
   } else if (req.method === 'GET' && req.url === '/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
     res.write(': hallo\n\n');
-    const send = line => { if (line) res.write(`data: ${line.replace(/\r/g, '')}\n\n`); };
+    const send = line => { if (line && !isScreen(line)) res.write(`data: ${line.replace(/\r/g, '')}\n\n`); };
     clients.add(send);
     req.on('close', () => clients.delete(send));
   } else if (req.method === 'POST' && req.url === '/send') {
@@ -102,7 +107,7 @@ const xdr = net.createServer(socket => {
   const salt = Array.from(randomBytes(16), b => String.fromCharCode(97 + b % 26)).join('');
   const expected = createHash('sha1').update(salt + PASSWORD).digest('hex');
   let display = false, mpx = false;                         // XDR-GTK krijgt de gegevens voor het display ($) en het MPX-spectrum (p) niet, de Qt-app vraagt erom met d1 en p1
-  const send = line => { if ((line[0] !== '$' || display) && (line[0] !== 'p' || mpx)) socket.write(line + '\n', 'latin1'); };
+  const send = line => { if ((!isScreen(line) || mirrors.has(send)) && (line[0] !== '$' || display) && (line[0] !== 'p' || mpx)) socket.write(line + '\n', 'latin1'); };
   let buffer = '', allowed = false;
   socket.setNoDelay(true);
   send(salt);
@@ -112,7 +117,8 @@ const xdr = net.createServer(socket => {
     if (buffer.length > 200) return socket.destroy();
     for (const line of lines) {
       if (allowed && /^d[01]\s*$/.test(line)) display = line[1] === '1';
-      else if (allowed) { if (/^p[01]\s*$/.test(line)) mpx = true; fromClient(line); }
+      else if (allowed && /^s0\s*$/.test(line)) { mirrors.delete(send); if (!mirrors.size) fromClient(line); }
+      else if (allowed) { if (/^s1\s*$/.test(line)) mirrors.add(send); if (/^p[01]\s*$/.test(line)) mpx = true; fromClient(line); }
       else if (line.trim() === expected) {
         allowed = true;
         send('o1,0');
@@ -122,7 +128,7 @@ const xdr = net.createServer(socket => {
     }
   });
   socket.on('error', () => {});
-  socket.on('close', () => { clients.delete(send); if (allowed) console.log('XDR-GTK weg.'); });
+  socket.on('close', () => { clients.delete(send); if (mirrors.delete(send) && !mirrors.size) toFirmware('s0'); if (allowed) console.log('XDR-GTK weg.'); });
 });
 
 function listen(server, port, text) {

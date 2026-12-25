@@ -1,4 +1,5 @@
 #pragma once
+#include <QHash>
 #include <QMainWindow>
 
 #include "Link.h"
@@ -15,6 +16,7 @@ class QPushButton;
 class QSlider;
 class MpxPlot;
 class ScanPlot;
+class Screen;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -47,27 +49,40 @@ private:
     void updateModes();
     void scan();
     void updateMpx();
+    QWidget *buildKeys();
+    void askScreen();
+    void screenLine(const QByteArray &line);
+    void showScreen(bool on);
+    void combine(int first, int second);
+    void arm(int key);                       // Zet een knop vast voor een combinatie, 0 laat los
     void setCompact(bool on);
     void status(const QString &text);
 
     Tuner tuner;
     Link link;
-    QTimer knock, frame, ports, mpxWait;
+    QTimer knock, frame, ports, mpxWait, screenWait, alive, silence;
     QString target, targetLabel, name;     // target: waaronder naam, volume en venster bewaard worden
     QStringList portList;
     bool wasAM = false;
     bool mpxOn = false;                    // We hebben de tuner om het MPX-spectrum gevraagd
     int filterKind = -1;                   // Welke lijst er in bandwidth staat
 
+    // Het scherm van de firmware: eerst een snellere verbinding vragen (alleen USB), dan het scherm
+    enum Stage { Idle, AskSpeed, TrySpeed, AskScreen, Mirroring } stage = Idle;
+
     Display *display;
+    Screen *screen;
+    QHash<int, QPushButton *> keyButtons;
+    int armed = 0;
+    bool combining = false;
     ScanPlot *plot;
     MpxPlot *mpxPlot;
-    QWidget *bar, *controls;
+    QWidget *bar, *controls, *keyRow;
     QComboBox *source, *stepBox, *bandwidth, *unit, *scanRange, *modulation;
     QPushButton *toggle, *mono, *ims, *eq, *mute, *scanButton, *mpxButton;
     QLineEdit *frequency;
     QSlider *volume;
     QLabel *statusText;
     QPlainTextEdit *log;
-    QAction *compact, *nameAction, *showPlot, *showLog;
+    QAction *compact, *nameAction, *showPlot, *showLog, *mirror;
 };

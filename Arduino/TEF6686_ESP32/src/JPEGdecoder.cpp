@@ -734,7 +734,7 @@ static inline uint16_t pjYCbCrToRGB565(int y, int cb, int cr) {
 
 // One MCU row of a progressive picture to the display
 static void pjOutputMCURow(PJDecoder* d, int16_t* rowCoefs, int mcuRow,
-                           TFT_eSPI& tft, int offsetX, int offsetY,
+                           TFTPanel& tft, int offsetX, int offsetY,
                            uint8_t* allBlocks) {
   int totalBlocks = d->mcuCntX * d->blocksPerMCU;
   uint16_t lineBuffer[320];
@@ -865,7 +865,7 @@ static bool pjProcessFileForRow(File& f, PJDecoder* d, int16_t* rowCoefs,
 
 // One MCU of a baseline picture to the display
 static void pjOutputMCU(PJDecoder* d, int16_t* coefs, int mcuX, int mcuRow,
-                        TFT_eSPI& tft, int offsetX, int offsetY,
+                        TFTPanel& tft, int offsetX, int offsetY,
                         uint8_t* blocks, uint16_t* pixels) {
   for (int b = 0; b < d->blocksPerMCU; b++) {
     int compIdx = 0, acc = 0;
@@ -897,7 +897,7 @@ static void pjOutputMCU(PJDecoder* d, int16_t* coefs, int mcuX, int mcuRow,
 }
 
 // A baseline picture, in one pass over the file
-static bool pjDecodeBaselinePass(File& f, PJDecoder* d, TFT_eSPI& tft,
+static bool pjDecodeBaselinePass(File& f, PJDecoder* d, TFTPanel& tft,
                                   int offsetX, int offsetY) {
   f.seek(0);
   if (pjRead8(f) != 0xFF || pjRead8(f) != M_SOI) return false;
@@ -968,7 +968,7 @@ static bool pjDecodeBaselinePass(File& f, PJDecoder* d, TFT_eSPI& tft,
   return false;
 }
 
-bool JPEGdecoder(const char* filename, TFT_eSPI& tft,
+bool JPEGdecoder(const char* filename, TFTPanel& tft,
                  int displayWidth, int displayHeight) {
   File f = SPIFFS.open(filename, "r");
   if (!f) return false;

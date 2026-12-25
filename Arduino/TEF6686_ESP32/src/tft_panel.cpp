@@ -127,3 +127,56 @@ void FontSprite::deleteSprite() {
   _vpOoB = true;
   if (--arenaLive == 0) arenaUsed = 0;                                                          // All back: the block is free as a whole
 }
+
+#ifdef HEADLESS
+#include "remote.h"
+
+// ---- The panel of the headless build ----
+bool TFTPanel::clip(int32_t &x, int32_t &y, int32_t &w, int32_t &h) {
+  if (_vpOoB) return false;
+  x += _xDatum;
+  y += _yDatum;
+  const int32_t right = min(x + w, _vpW), bottom = min(y + h, _vpH);
+  x = max(x, _vpX);
+  y = max(y, _vpY);
+  w = right - x;
+  h = bottom - y;
+  return w > 0 && h > 0;
+}
+
+void TFTPanel::drawPixel(int32_t x, int32_t y, uint32_t color) {
+  int32_t w = 1, h = 1;
+  if (RemoteActive() && clip(x, y, w, h)) RemotePixel(x, y, color);
+}
+
+void TFTPanel::fillRect(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t color) {
+  if (RemoteActive() && clip(x, y, w, h)) RemoteFill(x, y, w, h, color);
+}
+
+void TFTPanel::picture(int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t *data, int32_t stride, bool swapped) {
+  const int32_t left = x + _xDatum, top = y + _yDatum;
+  if (!RemoteActive() || !data || !clip(x, y, w, h)) return;
+  data += (x - left) + (y - top) * stride;
+  for (int32_t i = 0; i < h; i++, data += stride) RemoteRow(x, y + i, w, data, i ? data - stride : nullptr, swapped);
+}
+
+void TFTPanel::invertDisplay(bool on) { RemoteInvert(on); }
+
+uint16_t TFTPanel::getTouchRawZ() {
+  uint16_t x, y;
+  return RemoteTouch(x, y) ? 1000 : 0;
+}
+
+uint8_t TFTPanel::getTouch(uint16_t *x, uint16_t *y, uint16_t) { return RemoteTouch(*x, *y); }
+
+bool PanelSprite::pushSprite(int32_t tx, int32_t ty, int32_t sx, int32_t sy, int32_t sw, int32_t sh) {
+  if (!_created || _bpp != 16) return false;
+  if (sx < 0) { sw += sx; tx -= sx; sx = 0; }
+  if (sy < 0) { sh += sy; ty -= sy; sy = 0; }
+  sw = min(sw, _dwidth - sx);
+  sh = min(sh, _dheight - sy);
+  if (sw < 1 || sh < 1) return false;
+  panel->picture(tx, ty, sw, sh, _img + sx + sy * _iwidth, _iwidth, true);
+  return true;
+}
+#endif

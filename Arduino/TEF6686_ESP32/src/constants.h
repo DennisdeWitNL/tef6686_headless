@@ -8,7 +8,10 @@
 #define VOL_MAX                     ATTAKY_VOL_MAX
 #else
 #ifdef HEADLESS
-#define ReadButton(pin)             ((void)(pin), HIGH)                                         // No buttons: the open pins float and must not be read
+#include "remote.h"
+#define ReadButton(pin)             RemoteButton(pin)                                           // From the client: the pins are open and float
+#define delay(ms)                   RemoteDelay(ms)
+#define analogWrite(pin, value)     RemotePwm(pin, value)
 #else
 #define ReadButton(pin)             digitalRead(pin)                                            // Buttons are plain GPIO on the reference hardware
 #endif

@@ -18,12 +18,15 @@ public:
     void close();
     bool isOpen() const { return active; }
     void send(const QByteArray &line);
+    bool isSerial() const { return serial; }
+    void setSpeed(qint32 baud);
     // Gebruikt een ander venster van dit programma deze USB-poort?
     static bool inUse(const QString &port);
 
 signals:
     void ready();                    // Er kan gepraat worden
-    void line(const QByteArray &line);
+    void line(const QByteArray &line);   // Zonder regeleinde; regels met # zijn bytes van het scherm
+    void received();                 // Er kwam iets binnen, ook als het nog geen hele regel is
     void closed(const QString &reason);   // Alleen als we het zelf niet gevraagd hebben
 
 private:

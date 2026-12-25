@@ -5,6 +5,7 @@
 
 #include "Display.h"
 #include "Link.h"
+#include "Screen.h"
 #include "Tuner.h"
 
 class TunerTest : public QObject {
@@ -84,6 +85,46 @@ private slots:
         QCOMPARE(measured.count(), 1);
         t.reset();
         QVERIFY(t.mpx.db.isEmpty());
+    }
+    void screen() {                                          // De tekenopdrachten van de firmware
+        Screen s;
+        const auto at = [&](int x, int y) { return s.image().pixelColor(x, y).rgb(); };
+        const auto place = [](int color) { return char((color * 0x9E37 & 0xFFFF) >> 8); };
+        const QByteArray red = QByteArray("\xF8\x00", 2), blue = QByteArray("\x00\x1F", 2);
+        const char r = place(0xF800), b = place(0x001F);
+        QVERIFY(s.receive("#S"));
+        QVERIFY(s.receive("#C" + red + QByteArray("F\x01\x3E\x05\x00\x02\x03", 7) + r));    // 2 x 3 op (318, 5)
+        QCOMPARE(at(318, 5), qRgb(255, 0, 0));
+        QCOMPARE(at(319, 7), qRgb(255, 0, 0));
+        QCOMPARE(at(319, 8), qRgb(0, 0, 0));
+        // Rij 16 (0x10 wordt 0x10 0x50): 1 nieuwe kleur, 2 keer rood, 1 los; rij 17 is hetzelfde als erboven
+        QVERIFY(s.receive("#" + QByteArray("I\x00\x00\x10\x50\x00\x04", 7) + "\xC0" + blue + "\x01" + r + "\x80" + b + QByteArray("I\x00\x00\x11\x00\x04\x43", 7)));
+        for (int y : {16, 17}) {
+            QCOMPARE(at(0, y), qRgb(0, 0, 255));
+            QCOMPARE(at(1, y), qRgb(255, 0, 0));
+            QCOMPARE(at(2, y), qRgb(255, 0, 0));
+            QCOMPARE(at(3, y), qRgb(0, 0, 255));
+        }
+        QVERIFY(s.receive("#" + QByteArray("M\x00\x00\x11\x00\x04\x02", 7) + r + b));               // Rij 17 schuift 2 op
+        QCOMPARE(at(0, 17), qRgb(255, 0, 0));
+        QCOMPARE(at(1, 17), qRgb(0, 0, 255));
+        QCOMPARE(at(2, 17), qRgb(255, 0, 0));
+        QCOMPARE(at(3, 17), qRgb(0, 0, 255));
+        QVERIFY(s.receive("#L\x20"));
+        QCOMPARE(s.brightness(), 32);
+        for (const QByteArray &bad : {QByteArray("#?"), QByteArray("#F\x01"), QByteArray("#F\x01\x3F\x05\x00\x02\x03\x00", 9), QByteArray("#I\x00\x00\xF0\x00\x01\x00\x00", 9),
+                                      QByteArray("#I\x00\x00\x00\x00\x02\x40", 8), QByteArray("#P\x00\x00", 4)}) QVERIFY(!s.receive(bad));
+        QSignalSpy keys(&s, &Screen::keysChanged), touched(&s, &Screen::touched);
+        s.resize(640, 480);
+        QTest::keyPress(&s, Qt::Key_W);
+        QTest::keyPress(&s, Qt::Key_B);
+        QCOMPARE(keys.last()[0].toInt(), Screen::Bandwidth | Screen::Band);
+        QTest::keyRelease(&s, Qt::Key_W);
+        QTest::keyRelease(&s, Qt::Key_B);
+        QCOMPARE(s.held(), 0);
+        QTest::mouseClick(&s, Qt::LeftButton, {}, {200, 100});
+        QCOMPARE(touched.last()[0].toInt(), 100);
+        QCOMPARE(touched.last()[1].toInt(), 50);
     }
     void rubbish() {
         Tuner t;

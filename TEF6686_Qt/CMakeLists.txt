@@ -13,7 +13,8 @@ qt_standard_project_setup()
 add_library(tuner STATIC
     src/Tuner.cpp src/Tuner.h
     src/Link.cpp src/Link.h
-    src/Display.cpp src/Display.h)
+    src/Display.cpp src/Display.h
+    src/Screen.cpp src/Screen.h)
 target_include_directories(tuner PUBLIC src)
 target_link_libraries(tuner PUBLIC Qt6::Widgets Qt6::Network Qt6::SerialPort)
 

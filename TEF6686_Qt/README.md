@@ -18,6 +18,23 @@ Virtueel display en bediening voor een TEF6686-tuner met de headless-firmware (`
 
 Met gewone firmware werkt het ook, maar dan blijven onder meer de Δ-meter, CN, iMS en EQ leeg.
 
+## Het scherm van de tuner
+Met de nieuwste headless-firmware toont het venster het echte scherm van de tuner: precies wat er op een ingebouwd scherm zou staan, met alle menu's, RDS-schermen, het bandspectrum, de DX-scan, het logboek, thema's en spellen.
+
+| Tuner | Muis | Toetsenbord |
+|---|---|---|
+| Aanraken | klikken op het beeld | |
+| Draaiknop | scrollwiel, ↺ en ↻ | pijltjes |
+| Op de draaiknop drukken | *Draaiknop* | Enter of spatie |
+| BAND, MODE, BW | de knoppen, ingedrukt houden voor lang | B, M, W |
+| Twee tegelijk, zoals BW + BAND | rechtsklik (of Shift-klik) op de ene knop en klik op de andere, of *Combinatie* | beide toetsen samen, zoals W + B |
+
+- Lang op MODE opent het menu, lang op BAND de uitgebreide RDS. Klik eerst op het beeld als het toetsenbord niets doet.
+- Zolang er een menu openstaat, doen de overige knoppen van het programma niets.
+- Uitzetten schakelt alleen het beeld uit; een toets of het scrollwiel maakt de tuner wakker. Helderheid boven 50 % maakt geen verschil.
+- *Beeld → Scherm van de tuner* zet dit uit; dan komt het eigen display van het programma terug. Dat gebeurt ook met oudere firmware.
+- Via USB schakelt het programma over op 921600 baud. Lukt dat niet, dan blijft het 115200 en ververst het beeld traag.
+
 ## Frequentie en modulatie
 - Kies MHz of kHz naast het frequentievak. FM gaat van 46 tot 327,1 MHz (boven 210,3 MHz met gaten), AM van 5 tot 32766 kHz.
 - *Modulatie*: op lange en middengolf AM en SAM; op korte golf ook USB, LSB, CW, RTTY, PSK31 en NFM; vanaf 108 MHz alles behalve PSK31. Onder 108 MHz kan de tuner alleen FM.

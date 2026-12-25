@@ -27,8 +27,9 @@ Zie `lib/Wire/stations.h`, daarna `python3 setup.py`.
 ## Wat niet echt is
 - Er is geen geluid. Volume, filters en dergelijke worden aangenomen, maar hebben geen hoorbaar effect.
 - Signaalsterkte, ruis en RDS-fouten zijn bedacht. Goed om de bediening en de software te testen, niet om ontvangst te beoordelen.
-- Wifi, scherm en knoppen van de ESP32 worden niet nagebootst. Het display in de browser tekent het hoofdscherm na uit de gegevens op de USB-poort, met de lettertypes, pictogrammen en kleuren uit de firmware (`tools/make_assets.py`). Menu's en andere schermen zitten er niet in.
+- Wifi van de ESP32 wordt niet nagebootst. Het scherm en de knoppen werken via de Qt-app (`../TEF6686_Qt`). Het display in de browser tekent het hoofdscherm na uit de gegevens op de USB-poort, met de lettertypes, pictogrammen en kleuren uit de firmware (`tools/make_assets.py`). Menu's en andere schermen zitten er daar niet in.
 
 ## Testen
 
-    node test.mjs
+    node test.mjs           # het protocol
+    node test-scherm.mjs    # het scherm, de menu's en de knoppen; kan tegelijk

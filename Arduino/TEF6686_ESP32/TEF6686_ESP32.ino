@@ -501,15 +501,21 @@ void IRAM_ATTR read_encoder();                                                  
 
 static bool tunerInfoShown = false;
 
+// Somebody works the radio itself: no remote client, or one that shows this screen
+static bool LocalUser() {
+#ifdef HEADLESS
+  if (RemoteActive()) return true;
+#endif
+  return !XDRGTKUSB && !XDRGTKTCP;
+}
+
 #ifdef HEADLESS
 // Settings that need the display, the knobs or the menu. Only in RAM, the stored values stay.
 static void HeadlessSettings() {
   USBmode = false;                                                                              // Always 115200 baud, as XDR-GTK expects
   XDRGTKMuteScreen = false;
-  usesquelch = false;                                                                           // No squelch knob; the client has its own squelch (Q)
-  autosquelch = false;
-  screensaverset = 0;
-  tot = 0;                                                                                      // Deep sleep only ends with the encoder
+  hardwaremodel = PORTABLE_TOUCH_ILI9341;                                                       // The client has a mouse for the touch screen
+  if (!fixedsquelch) usesquelch = false;                                                        // No squelch knob
 }
 
 // An error that stops the start-up has no screen to appear on: repeat it on the serial port
@@ -786,6 +792,10 @@ void setup() {
     }
   }
 
+#ifdef HEADLESS
+  Serial.setTxBufferSize(2048);
+  Serial.setRxBufferSize(512);
+#endif
   if (USBmode) Serial.begin(19200); else Serial.begin(115200);
   Serial.setTimeout(100);                                                                       // readStringUntil() waits at most 100 ms for a line end
 
@@ -1193,6 +1203,9 @@ void AttakyKeyEvents() {
 #endif
 
 void loop() {
+#ifdef HEADLESS
+  RemoteTick();
+#endif
   morseStep();
   AboutTick();
   wifiPoll();
@@ -2352,7 +2365,7 @@ void doStereoToggle() {
     Stereostatusold = false;
     StereoToggle = true;
   }
-  if (!XDRGTKUSB && !XDRGTKTCP) {                                                               // Remote clients toggle freely; the user's own setting stays in EEPROM
+  if (LocalUser()) {                                                               // Remote clients toggle freely; the user's own setting stays in EEPROM
     EEPROM.writeByte(EE_BYTE_STEREO, StereoToggle);
     EEPROM.commit();
   }
@@ -3904,8 +3917,8 @@ void doSquelch() {
     }
   }
 
-#ifdef ATTAKY                                                                                   // No squelch potentiometer, the menu level is the squelch
-  if (!XDRGTKUSB && !XDRGTKTCP && usesquelch && !autosquelch) Squelch = SquelchLevelValue();
+#if defined(ATTAKY) || defined(HEADLESS)                                                        // No squelch potentiometer, the menu level is the squelch
+  if (LocalUser() && usesquelch && !autosquelch) Squelch = SquelchLevelValue();
 #else
   if (!XDRGTKUSB && !XDRGTKTCP && usesquelch && !autosquelch && (fixedsquelch || !keylock)) Squelch = fixedsquelch ? SquelchLevelValue() : map(analogRead(PIN_POT), 0, 4095, -100, 920);
 #endif
@@ -3955,7 +3968,7 @@ void doSquelch() {
   } else {
     if (language == LANGUAGE_CHS) SquelchSprite.loadFont(FONT16_CHS); else SquelchSprite.loadFont(FONT16);
 
-    if (!XDRGTKUSB && !XDRGTKTCP && usesquelch && (!scandxmode || !scanmute)) {
+    if (LocalUser() && usesquelch && (!scandxmode || !scanmute)) {
       if (!screenmute && !advancedRDS && !afscreen && !rdsstatscreen && !piblock) {
         if (!BWtune && !freqkeypadtune && !freqBandPicker && !menu && (Squelch > Squelchold + 2 || Squelch < Squelchold - 2)) {
           SquelchSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
@@ -4362,7 +4375,7 @@ void doBW() {
     if (BWset > FM_FILTERS) BWset = 0;
     if (BWset) radio.setFMBandw(FMWidths[BWset]);
     BWsetFM = BWset;
-    if (!BWtune && !XDRGTKUSB && !XDRGTKTCP) EEPROM.writeByte(EE_BYTE_BWSET_FM, BWsetFM);   // Remote clients do not overwrite the stored setting
+    if (!BWtune && LocalUser()) EEPROM.writeByte(EE_BYTE_BWSET_FM, BWsetFM);   // Remote clients do not overwrite the stored setting
 
     if ((XDRGTKUSB || XDRGTKTCP) && !XDRScan) {
       DataPrint("W" + String(FMWidths[BWset] * 1000UL) + "\n");
@@ -4400,7 +4413,7 @@ void doBW() {
       radio.setAMFilter(BWset);
     }
     BWsetOfBand() = BWset;
-    if (!BWtune && !XDRGTKUSB && !XDRGTKTCP) SaveBWsetOfBand();
+    if (!BWtune && LocalUser()) SaveBWsetOfBand();
   }
   updateBW();
   BWreset = true;
@@ -4864,7 +4877,9 @@ void ShowTuneMode() {
 // zero is a battery. A base model leaves the pin floating: only a steady reading in the range of
 // a lithium cell counts. The Attaky asks its fuel gauge. From the DX5.1 package of MCelliotG.
 bool BatteryPresent() {
-#ifdef ATTAKY
+#ifdef HEADLESS
+  return false;                                                                                 // The pin is open
+#elif defined(ATTAKY)
   return AttakyBatteryPresent();                                                                // A fuel gauge answers when the battery module is fitted
 #else
   if (hardwaremodel == PORTABLE_ILI9341 || hardwaremodel == PORTABLE_TOUCH_ILI9341) return analogRead(BATTERY_PIN) >= 200;
@@ -5042,6 +5057,9 @@ void CheckBatteryWarning() {
 }
 
 void DataPrint(String string) {
+#ifdef HEADLESS
+  if (string.length()) RemoteLine(!string.endsWith("\n"));
+#endif
   if (XDRGTKUSB) Serial.print(string);
   if (XDRGTKTCP) TcpPrint(string);
 }
@@ -5502,6 +5520,19 @@ void RotaryTune() {
   store = true;
 }
 
+#ifdef HEADLESS
+// Clicks of the client. Tuning takes them all at once, a menu one by one
+bool RemoteTurn(int &clicks) {
+  if (rotary) return false;
+  const int now = RotaryTunes() ? clicks : clicks > 0 ? 1 : -1;
+  rotaryclicks = -now;
+  rotary = now > 0 ? -1 : 1;
+  rotarytimer = millis();
+  clicks -= now;
+  return true;
+}
+#endif
+
 void read_encoder() {
   if ((!digitalRead(ROTARY_PIN_A) || !digitalRead(ROTARY_PIN_B)) && millis() - rotarytimer >= 15) rotarycounter = 0;   // More than 2 = fast, double steps
 
@@ -5860,9 +5891,10 @@ uint16_t tftTextWidth(const String & text, uint8_t fontsize) {
 }
 
 void deepSleep() {
-#ifdef ATTAKY
+#if defined(ATTAKY) || defined(HEADLESS)                                                        // Headless: only the encoder ends deep sleep, and there is none
   // No deep sleep here: the keys sit behind the I2C expander and could not wake the ESP32-S3.
   // Standby is the screen off with the radio playing on; any key or touch wakes it.
+  if (screensavertriggered && screenmute) return;                                               // The automatic power off asks every loop
   screensavertriggered = true;
   MuteScreen(1);
   StoreFrequency();
@@ -6106,10 +6138,16 @@ void endMenu() {
   EEPROM.writeUInt(EE_UINT16_PICTLOCK, radio.rds.PICTlock);
   EEPROM.commit();
   radio.rds.afreg = (af == 2);
+#ifndef HEADLESS                                                                                // The client stays connected, at its own speed
   Serial.end();
+#endif
   if (wifi) remoteip = IPAddress (WiFi.localIP()[0], WiFi.localIP()[1], WiFi.localIP()[2], subnetclient);
+#ifdef HEADLESS
+  USBmode = false;
+#else
   if (USBmode) Serial.begin(19200); else Serial.begin(115200);
   Serial.setTimeout(100);                                                                       // readStringUntil() waits at most 100 ms for a line end
+#endif
 
   leave = true;
   PSSprite.unloadFont();
