@@ -38,9 +38,13 @@ Met de nieuwste headless-firmware toont het venster het echte scherm van de tune
 
 ## Frequentie en modulatie
 - Kies MHz of kHz naast het frequentievak. FM gaat van 46 tot 327,1 MHz (boven 210,3 MHz met gaten), AM van 5 tot 32766 kHz.
+- De knop *74–87,5* gaat naar de band onder FM (3,5 meter), op de laatste frequentie daar; *Scan* heeft er ook een bereik voor. De draaiknop en *Zoek* blijven binnen de grenzen in het menu van de tuner: zet bij de FM-instellingen de ondergrens (Low Edge) op 74 MHz om er ook mee onder 87,5 te komen.
 - *Modulatie*: op lange en middengolf AM en SAM; op korte golf ook USB, LSB, CW, RTTY, PSK31 en NFM; vanaf 108 MHz alles behalve PSK31. Onder 108 MHz kan de tuner alleen FM.
 - In USB, LSB, CW, RTTY en PSK31 is de automatische stap 100 Hz. De bandbreedtes passen zich aan de modulatie aan.
 - Dit vraagt de nieuwste headless-firmware; met oudere firmware is de keuze grijs.
+
+## Kristal en D15
+*Tuner → Kristal en D15* toont welk kristal de firmware bij de start koos en of er iets op D15 zit. Zonder weerstand is die keuze toeval: dan is er na het inschakelen soms geen ontvangst. Kijk hier als de ontvangst goed is, en leg die waarde daarna vast: met `TUNER_CRYSTAL` in `src/config.h` van de firmware, of met de weerstand die erbij staat.
 
 ## MPX-analyser
 De knop *MPX-grafiek* toont het spectrum van het MPX-signaal, dat je op een tuner met scherm met BW + BAND opent. De firmware meet; het programma tekent.

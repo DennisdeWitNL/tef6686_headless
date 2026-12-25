@@ -260,24 +260,50 @@ static void OwnFiltersGone() {
   amSet[1] = 40;
 }
 
+// How the crystal was chosen, for the command i of comms.cpp
+int crystalADC = -1;                      // Reading of GPIO15 at the start, -1 when it is not used
+unsigned int crystalKHz = 9216;           // The clock that was sent to the tuner
+bool crystalOpen = false;                 // Nothing is connected to GPIO15, so the reading is chance
+
+#if !defined(ATTAKY) && !defined(TUNER_CRYSTAL)
+static void ReadCrystalPin() {
+  crystalADC = analogRead(15);            // Read once at the start: this pin can not be read while Wi-Fi is on
+  pinMode(15, INPUT_PULLUP);              // An open pin follows the weak resistors in the ESP32, one with 10k or so does not
+  delay(2);
+  const bool up = digitalRead(15);
+  pinMode(15, INPUT_PULLDOWN);
+  delay(2);
+  crystalOpen = up && !digitalRead(15);
+  pinMode(15, INPUT);
+}
+#endif
+
 static bool StartClock(bool fast = false) {
   bool ok;
 #ifdef ATTAKY
   ok = Tuner_Init_Clock(1, tunerVersion, fast);                                                   // 9.216 MHz on the FM/AM module; GPIO15 has no sense divider there
+#elif defined(TUNER_CRYSTAL)
+  crystalKHz = TUNER_CRYSTAL;                                                                   // Fixed in config.h
+  ok = Tuner_Init_Clock(TUNER_CRYSTAL == 9216 ? 1 : TUNER_CRYSTAL == 12000 ? 2 : TUNER_CRYSTAL == 55467 ? 3 : 0, tunerVersion, fast);
 #else
-  static int xtalADC = analogRead(15);                                                          // Read once at the start: this pin can not be read while Wi-Fi is on
+  if (crystalADC < 0) ReadCrystalPin();
+  const int xtalADC = crystalADC;
 
   if (xtalADC < XTAL_0V_ADC + XTAL_ADC_TOL) {
     ok = Tuner_Init_Clock(1, tunerVersion, fast);
+    crystalKHz = 9216;
     log_d("TEF668X XTAL : 9.216M");
   } else if (xtalADC > XTAL_1V_ADC - XTAL_ADC_TOL && xtalADC < XTAL_1V_ADC + XTAL_ADC_TOL) {
     ok = Tuner_Init_Clock(2, tunerVersion, fast);
+    crystalKHz = 12000;
     log_d("TEF668X XTAL : 12M");
   } else if (xtalADC > XTAL_2V_ADC - XTAL_ADC_TOL && xtalADC < XTAL_2V_ADC + XTAL_ADC_TOL) {
     ok = Tuner_Init_Clock(3, tunerVersion, fast);
+    crystalKHz = 55467;
     log_d("TEF668X XTAL : 55M");
   } else {
     ok = Tuner_Init_Clock(0, tunerVersion, fast);
+    crystalKHz = 4000;
     log_d("TEF668X XTAL : 4M");
   }
 #endif

@@ -1184,6 +1184,14 @@ void XDRGTKRoutine() {
         displayData = buff[1] == '1';
         break;
 
+      case 'i': {                                                         // How the crystal of the tuner was chosen at the start
+        extern int crystalADC;
+        extern unsigned int crystalKHz;
+        extern bool crystalOpen;
+        DataPrint("i" + String(crystalADC) + "," + String(crystalKHz) + "," + String(crystalOpen) + "\n");
+        break;
+      }
+
       case 'p':
         if (buff[1] != '1') {
           SpectrumMPXRemote(false);

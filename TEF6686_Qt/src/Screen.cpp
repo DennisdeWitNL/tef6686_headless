@@ -21,10 +21,14 @@ Screen::Screen(QWidget *parent) : QWidget(parent), picture(W, H, QImage::Format_
     setMinimumSize(W, H);
     setFocusPolicy(Qt::StrongFocus);
     setAccessibleName(tr("Scherm van de tuner"));
+    rebuild.setSingleShot(true);
+    rebuild.setInterval(300);
+    connect(&rebuild, &QTimer::timeout, this, qOverload<>(&QWidget::update));
     clear();
 }
 
 void Screen::clear() {
+    if (!rebuild.isActive()) rebuild.start();
     picture.fill(Qt::black);
     std::fill(std::begin(dirty), std::end(dirty), true);
     std::fill(std::begin(table), std::end(table), quint16(0));
@@ -68,6 +72,7 @@ bool Screen::receive(const QByteArray &line) {
             if (left < 7) return false;
             const int x = two(), y = *p++, w = two(), h = *p++, color = table[*p++];
             if (x + w > W || y + h > H) return false;
+            if (w == W && h == H && !rebuild.isActive()) rebuild.start();
             std::fill_n(dirty + y, h, true);
             for (int i = y; i < y + h; i++) std::fill_n(reinterpret_cast<quint16 *>(picture.scanLine(i)) + x, w, quint16(color));
             break;
@@ -200,13 +205,20 @@ void Screen::paintEvent(QPaintEvent *) {
     QPainter p(this);
     p.fillRect(rect(), Qt::black);
     const QRectF to = area();
-    smooth(std::clamp(int(std::ceil(to.width() * devicePixelRatioF() / W)), 1, 8));
+    const int zoom = std::clamp(int(std::ceil(to.width() * devicePixelRatioF() / W)), 1, 8);
+    if (!rebuild.isActive() || big.width() != W * zoom) smooth(zoom);
     QImage shown = big;
     if (inverted) shown.invertPixels();
     p.setRenderHint(QPainter::SmoothPixmapTransform);
     p.drawImage(to, shown);
     // Vanaf de helft (de standaard) het volle beeld: de monitor heeft zijn eigen helderheid. 1 % blijft een beetje leesbaar
     if (light < 128) p.fillRect(to, QColor(0, 0, 0, light ? (128 - light) * 3 / 2 : 255));
+}
+
+void Screen::hideEvent(QHideEvent *event) {                 // De volgende tuner begint niet met het beeld van deze
+    rebuild.stop();
+    big = {};
+    QWidget::hideEvent(event);
 }
 
 void Screen::hold(int key, bool down) {

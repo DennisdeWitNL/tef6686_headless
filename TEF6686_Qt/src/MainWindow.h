@@ -40,6 +40,7 @@ private:
     void toggleConnection();
     void askNetwork();
     void askName();
+    void showCrystal();
     void begin(const QString &key, const QString &label);
     void finish(const QString &text);
     void updateTitle();
@@ -55,6 +56,7 @@ private:
     void askScreen();
     void screenLine(const QByteArray &line);
     void showScreen(bool on);
+    void restart();                          // Begin opnieuw met verbinden, op dezelfde poort
     void combine(int first, int second);
     void arm(int key);                       // Zet een knop vast voor een combinatie, 0 laat los
     void light();                            // De lampjes volgen de toetsen die ingedrukt zijn of vaststaan
@@ -68,10 +70,14 @@ private:
     QStringList portList;
     bool wasAM = false;
     bool mpxOn = false;                    // We hebben de tuner om het MPX-spectrum gevraagd
+    int lowFM = 80000;                     // Laatste frequentie tussen 74 en 87,5 MHz
+    int damaged = 0;                       // Beschadigde regels van het scherm sinds het verbinden
     int filterKind = -1;                   // Welke lijst er in bandwidth staat
 
     // Het scherm van de firmware: eerst een snellere verbinding vragen (alleen USB), dan het scherm
     enum Stage { Idle, AskSpeed, TrySpeed, AskScreen, Mirroring } stage = Idle;
+    bool mirrored = false;                   // Het scherm heeft in deze verbinding al gewerkt: dan niet opgeven
+    int missed = 0;                          // Keren dat s1 geen antwoord kreeg
 
     Display *display;
     Screen *screen;

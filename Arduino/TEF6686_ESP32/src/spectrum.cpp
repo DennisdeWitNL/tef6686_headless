@@ -757,10 +757,16 @@ static void MpxStep() {
 #ifdef HEADLESS
 // The same measurement without a display: the command p of comms.cpp sends it to a program on the computer
 static bool mpxRemote;
+static bool mpxResume;                                                                          // The view on the screen took over the measurement: go on after it
 
 bool SpectrumMPXRemoteActive() { return mpxRemote; }
 
 bool SpectrumMPXRemote(bool on) {
+  if (mpx) {                                                                                    // The view on the screen uses the tuner and the memory now
+    mpxResume = on;
+    return true;
+  }
+  mpxResume = false;
   if (mpxRemote) {
     if (OnFM()) radio.setMPX(false);                                                            // On AM another patch uses this memory
     mpxRemote = false;
@@ -785,7 +791,11 @@ bool SpectrumMPXRemote(bool on) {
 // samples, polar stereo, pilot and RDS (0.1 kHz), MPX power (0.1 dBr), and every bin as two hex digits:
 // 200 is 75 kHz deviation, a step is 0.5 dB
 void SpectrumMPXSend() {
-  static unsigned long sent = 0;
+  static unsigned long sent = 0, tried = 0;
+  if (mpxResume && !mpx && OnFM() && !scandxmode && !XDRScan && millis() - tried > 500) {
+    tried = millis();
+    mpxResume = !SpectrumMPXRemote(true);
+  }
   if (!mpxRemote || !OnFM() || scandxmode || seek || XDRScan) return;
   unsigned long rate;
   if (drawnFreq != Current() || drawnBand != band) {
@@ -822,6 +832,9 @@ static void Hide() {
   radio.setMPX(false);
   free(work);
   work = nullptr;
+#ifdef HEADLESS
+  if (mpxResume) mpxResume = !SpectrumMPXRemote(true);                                          // If it fails SpectrumMPXSend() tries again
+#endif
 }
 
 static void Close() {
@@ -1167,6 +1180,11 @@ bool SpectrumOpen() {
 
 bool SpectrumMPXOpen() {
   if (!OnFM() || spectrumvisible || screenmute || freq_in || advancedRDS || afscreen || rdsstatscreen || menu || keylock || scandxmode || memorystore || XDRScan) return false;
+#ifdef HEADLESS
+  const bool resume = mpxRemote;
+  SpectrumMPXRemote(false);                                                                     // Its memory is needed here
+  mpxResume = resume;
+#endif
   work = (MpxWork*)malloc(sizeof(MpxWork));
   if (!work) return false;
   if (!radio.setMPX(true)) {                                                                    // Not with this tuner

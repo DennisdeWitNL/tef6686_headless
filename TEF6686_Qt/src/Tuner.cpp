@@ -14,6 +14,7 @@ void Tuner::reset() {
     badSmooth = 40;
     scan.clear();
     mpx = {};
+    crystal = {};
     clockAt.invalidate();
     clearRds();
 }
@@ -180,6 +181,14 @@ void Tuner::receive(const QByteArray &raw) {
     case 'm':
         if (number && value < 0) emit problem(tr("deze modulatie kan niet op deze frequentie"));
         break;
+    case 'i': {
+        static const QRegularExpression choice("^(-?\\d{1,5}),(\\d{1,6}),([01])$");
+        const auto m = choice.match(QString::fromLatin1(rest));
+        if (!m.hasMatch()) return;
+        crystal = {m.captured(1).toInt(), m.captured(2).toInt(), m.captured(3) == "1"};
+        emit crystalKnown();
+        break;
+    }
     case 'p':
         mpxLine(rest);
         break;

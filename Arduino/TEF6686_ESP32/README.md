@@ -49,6 +49,7 @@ To try it without a client, open a serial monitor at 115200 baud with a newline 
 | `q<x>,<y>` | Touch the screen at 0 - 319, 0 - 239. `q` releases it |
 | `m0` - `m8` | The modulation: AM, USB, LSB, NFM, CW, RTTY, SAM, FM (wide), PSK31. On LW and MW only AM and SAM, on SW all of them, from 108 MHz all but PSK31, below that only FM. Answers `m-1` when it is not possible |
 | `t<frequency in 10 Hz>` | Tune below 1 kHz, e.g. `t1420050` for 14200.5 kHz. On SW in USB, LSB, CW, RTTY and PSK31, from 108 MHz also in AM and NFM |
+| `i` | How the crystal of the tuner was chosen at the start: `i<reading of GPIO15>,<kHz>,<1 when nothing is connected to GPIO15>`. The reading is -1 when `TUNER_CRYSTAL` in `src/config.h` sets the crystal. An open pin gives a different choice from one start to the next: connect 10k to GND for 9.216 MHz, 10k to 3V3 for 4 MHz, or a divider that gives 1 V for 12 MHz or 2 V for 55.46667 MHz |
 | `X` | Disconnect |
 
 When the tuner is not found the serial port repeats a line that starts with `ERROR:`. The menu can not be reached in this build; settings stored earlier by a normal build stay in use, except for the squelch, the screen saver, the power-off timer and the USB mode.

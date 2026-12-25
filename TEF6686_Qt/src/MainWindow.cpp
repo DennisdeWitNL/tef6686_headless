@@ -98,6 +98,7 @@ MainWindow::MainWindow() {
     connect(&tuner, &Tuner::connected, this, [this] {
         knock.stop();
         link.send("d1");                                     // Ook de gegevens voor het display
+        link.send("i");
         link.send("Y" + QByteArray::number(volume->value()));
         status(tr("%1: verbonden").arg(targetLabel));
         askScreen();
@@ -113,6 +114,11 @@ MainWindow::MainWindow() {
             stage = AskScreen;
             link.send("s1");
             screenWait.start(4000);
+        } else if (stage != Mirroring && mirrored) {         // De knoppen en het beeld blijven staan
+            if (++missed > 2) return restart();
+            stage = AskScreen;
+            link.send("s1");
+            screenWait.start(4000);
         } else if (stage != Mirroring) {
             stage = Idle;
             showScreen(false);
@@ -124,15 +130,7 @@ MainWindow::MainWindow() {
     silence.setSingleShot(true);
     silence.setInterval(10000);
     connect(&silence, &QTimer::timeout, this, [this] {       // De tuner is opnieuw gestart, of de computer heeft geslapen
-        if (stage != Mirroring) return;
-        showScreen(false);
-        stage = Idle;
-        link.setSpeed(115200);
-        tuner.reset();
-        display->setMessage(tr("Verbinden..."));
-        status(tr("%1: wachten op antwoord van de tuner…").arg(targetLabel));
-        link.send("x");
-        knock.start(1000);
+        if (mirrored) restart();
     });
     connect(screen, &Screen::keysChanged, this, [this](int keys) { link.send("k" + QByteArray::number(keys)); });
     connect(screen, &Screen::turned, this, [this](int clicks) { link.send("r" + QByteArray::number(clicks)); });
@@ -140,6 +138,9 @@ MainWindow::MainWindow() {
     connect(screen, &Screen::released, this, [this] { link.send("q"); });
     connect(&tuner, &Tuner::problem, this, [this](const QString &text) { status(targetLabel + ": " + text); });
     connect(&tuner, &Tuner::changed, this, &MainWindow::updateControls);
+    connect(&tuner, &Tuner::crystalKnown, this, [this] {
+        if (tuner.crystal.open) status(tr("%1: verbonden. D15 is niet aangesloten: zie Tuner → Kristal en D15").arg(targetLabel));
+    });
     connect(&tuner, &Tuner::scanned, this, [this] {
         scanButton->setEnabled(true);
         showPlot->setChecked(true);
@@ -287,6 +288,7 @@ void MainWindow::askScreen() {
 void MainWindow::screenLine(const QByteArray &line) {
     if (line.startsWith('#')) {
         if (stage == Mirroring && !screen->receive(line)) {  // Een beschadigde regel: vraag het hele scherm opnieuw
+            log->appendPlainText(tr("Beschadigde regel van het scherm (nr. %1): alles opnieuw gevraagd").arg(++damaged));
             stage = AskScreen;
             link.send("s1");
             screenWait.start(4000);
@@ -304,9 +306,24 @@ void MainWindow::screenLine(const QByteArray &line) {
     } else if (line == "s1" && stage == AskScreen) {
         screenWait.stop();
         stage = Mirroring;
+        mirrored = true;
+        missed = 0;
         screen->clear();
         showScreen(true);
     }
+}
+
+void MainWindow::restart() {
+    showScreen(false);
+    screenWait.stop();
+    stage = Idle;
+    missed = 0;
+    link.setSpeed(115200);
+    tuner.reset();
+    display->setMessage(tr("Verbinden..."));
+    status(tr("%1: wachten op antwoord van de tuner…").arg(targetLabel));
+    link.send("x");
+    knock.start(1000);
 }
 
 void MainWindow::showScreen(bool on) {
@@ -389,6 +406,7 @@ QWidget *MainWindow::buildControls() {
     scanButton = button(tr("Scan"), [this] { scan(); });
     scanRange = new PanelChoice;
     scanRange->addItem(tr("FM-band: 87,5 – 108 MHz"), QPoint(87500, 108000));
+    scanRange->addItem(tr("3,5 meter: 74 – 87,5 MHz"), QPoint(74000, 87500));
     scanRange->addItem(tr("Oost-Europese FM: 65 – 74 MHz"), QPoint(65000, 74000));
     scanRange->addItem(tr("Onder FM: 46 – 87,5 MHz"), QPoint(46000, 87500));
     scanRange->addItem(tr("Boven FM: 108 – 210 MHz"), QPoint(108000, 210000));
@@ -404,6 +422,9 @@ QWidget *MainWindow::buildControls() {
     first->setSpacing(6);
     second->setSpacing(6);
     second->addWidget(button("FM", [this] { link.send("M0"); }));
+    auto *below = button("74–87,5", [this] { tune(lowFM); });
+    below->setToolTip(tr("De band onder FM (3,5 meter), op de laatste frequentie daar"));
+    second->addWidget(below);
     second->addWidget(button("AM", [this] { link.send("M1"); }));
     for (auto *b : {mono, ims, eq, mute}) second->addWidget(b);
     second->addWidget(volume, 1);
@@ -426,6 +447,7 @@ void MainWindow::buildMenus() {
     file->addAction(tr("&Nieuw venster"), QKeySequence::New, this, [] { newWindow(); });
     file->addAction(tr("Verbinden via net&werk…"), this, &MainWindow::askNetwork);
     nameAction = file->addAction(tr("N&aam geven…"), this, &MainWindow::askName);
+    file->addAction(tr("&Kristal en D15…"), this, &MainWindow::showCrystal);
     file->addSeparator();
     file->addAction(tr("Venster &sluiten"), QKeySequence::Close, this, &QWidget::close);
     auto *quit = file->addAction(tr("A&fsluiten"), QKeySequence::Quit, this, &QWidget::close);
@@ -448,6 +470,7 @@ void MainWindow::buildMenus() {
     connect(mirror, &QAction::toggled, this, [this](bool on) {
         if (!tuner.on) return;
         if (on) return askScreen();
+        mirrored = false;
         screenWait.stop();
         stage = Idle;
         showScreen(false);
@@ -548,6 +571,8 @@ void MainWindow::begin(const QString &key, const QString &label) {
     if (link.isOpen()) link.close();
     knock.stop();
     tuner.reset();
+    damaged = missed = 0;
+    mirrored = false;
     stage = Idle;
     screenWait.stop();
     showScreen(false);
@@ -582,6 +607,7 @@ void MainWindow::finish(const QString &text) {
     if (!target.isEmpty()) QSettings().setValue(target + "/volume", volume->value());
     knock.stop();
     tuner.reset();
+    mirrored = false;
     stage = Idle;
     screenWait.stop();
     silence.stop();
@@ -631,6 +657,28 @@ void MainWindow::askName() {
     if (!target.isEmpty()) QSettings().setValue(target + "/name", name);
 }
 
+// Welk kristal de firmware bij de start koos, en of dat toeval was
+void MainWindow::showCrystal() {
+    const auto &c = tuner.crystal;
+    QString text;
+    if (!tuner.on) {
+        text = tr("Verbind eerst met de tuner.");
+    } else if (!c.khz) {
+        text = tr("De tuner geeft dit niet door. Zet eerst de nieuwste headless-firmware erop.");
+    } else {
+        text = tr("Gekozen kristal: %1 MHz").arg(QString::number(c.khz / 1000., 'g', 5).replace('.', ','));
+        if (c.adc >= 0) text += tr("\nMeting op D15 bij de start: %1 (van 0 tot 4095)").arg(c.adc);
+        text += c.adc < 0 ? tr("\n\nDit staat vast in de firmware; D15 telt niet mee.")
+              : c.open ? tr("\n\nD15 is niet aangesloten. De meting is dus toeval en kan na elke start anders zijn.")
+                       : tr("\n\nEr zit een weerstand of draad op D15.");
+        text += tr("\n\nIs de ontvangst nu goed? Dan is dit het kristal dat in de tuner zit. Zonder ontvangst is de keuze waarschijnlijk fout."
+                   "\n\nVaste keuze zonder solderen: zet in src/config.h van de firmware #define TUNER_CRYSTAL %1 en flash opnieuw."
+                   "\n\nOf met weerstanden op D15:"
+                   "\n• 9,216 MHz: 10k naar GND\n• 4 MHz: 10k naar 3V3\n• 12 MHz: 22k naar 3V3 en 10k naar GND\n• 55,467 MHz: 10k naar 3V3 en 15k naar GND").arg(c.khz);
+    }
+    QMessageBox::information(this, tr("Kristal en D15"), text);
+}
+
 void MainWindow::setName(const QString &text) {
     name = text;
     updateTitle();
@@ -659,6 +707,7 @@ void MainWindow::updateControls() {
     eq->setChecked(tuner.more.eq);
     ims->setEnabled(tuner.on && tuner.hasMore);              // Zonder de headless-firmware is de stand onbekend
     eq->setEnabled(tuner.on && tuner.hasMore);
+    if (tuner.khz > 74000 && tuner.khz < 87500) lowFM = tuner.khz;
     if (tuner.khz && tuner.isAM() != wasAM) {                // De eenheid volgt de band
         wasAM = tuner.isAM();
         unit->setCurrentIndex(wasAM);

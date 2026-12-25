@@ -126,6 +126,30 @@ private slots:
         QCOMPARE(touched.last()[0].toInt(), 100);
         QCOMPARE(touched.last()[1].toInt(), 50);
     }
+    void crystal() {
+        Tuner t;
+        QSignalSpy known(&t, &Tuner::crystalKnown);
+        for (const char *bad : {"i", "i1", "i1,2", "i1,9216,2", "ix,9216,0"}) t.receive(bad);
+        QCOMPARE(known.count(), 0);
+        t.receive("i1234,12000,1");
+        QCOMPARE(known.count(), 1);
+        QVERIFY(t.crystal.adc == 1234 && t.crystal.khz == 12000 && t.crystal.open);
+        t.reset();
+        QCOMPARE(t.crystal.khz, 0);
+    }
+    void rebuild() {                                         // Bij een nieuwe opbouw blijft het vorige beeld even staan
+        Screen s;
+        s.resize(320, 240);
+        s.show();
+        const char white = char((0xFFFFu * 0x9E37u & 0xFFFF) >> 8);
+        const QByteArray fill = QByteArray("#C\xFF\xFF", 4) + QByteArray("F\x00\x00\x00\x01\x40\xF0", 7) + white;
+        QVERIFY(s.receive(fill));
+        QTRY_COMPARE(s.grab().toImage().pixelColor(9, 9), QColor(Qt::white));
+        QVERIFY(s.receive("#S"));
+        QCOMPARE(s.image().pixelColor(5, 5), QColor(Qt::black));
+        QCOMPARE(s.grab().toImage().pixelColor(9, 9), QColor(Qt::white));
+        QTRY_COMPARE(s.grab().toImage().pixelColor(9, 9), QColor(Qt::black));
+    }
     void rubbish() {
         Tuner t;
         for (const char *line : {"", "T", "Tabc", "R12", "PZZZZ", "\xff\x01\x80", "$", "S", "U", "Ss1,2"}) t.receive(line);

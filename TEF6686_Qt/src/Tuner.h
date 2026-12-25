@@ -22,6 +22,9 @@ public:
         QVector<double> db;
     };
 
+    // Hoe de firmware bij de start het kristal koos (i...), na het commando i
+    struct Crystal { int adc = -1, khz = 0; bool open = false; };
+
     explicit Tuner(QObject *parent = nullptr);
     void reset();
     void receive(const QByteArray &line);
@@ -48,6 +51,7 @@ public:
     int badSmooth = 40;              // Foute RDS-blokken, 10 keer het gemiddelde
     QVector<Point> scan;
     Mpx mpx;
+    Crystal crystal;                 // khz 0: firmware zonder het commando i
 
     QString pi, ps, rt;
     bool piSure = false, clockFresh = false;
@@ -58,6 +62,7 @@ signals:
     void connected();                // De firmware heeft x met OK beantwoord
     void changed();
     void scanned();
+    void crystalKnown();
     void mpxAnswered(bool possible);
     void mpxMeasured();
     void problem(const QString &text);

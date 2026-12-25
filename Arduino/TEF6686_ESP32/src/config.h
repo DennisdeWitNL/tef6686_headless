@@ -18,6 +18,13 @@
                                 // the XDR-GTK protocol, see the README. For the classic ESP32 only.
                                 // PlatformIO: build the env "headless", which sets this define. Arduino IDE: uncomment.
 
+// #define TUNER_CRYSTAL 9216   // Crystal of the tuner in kHz: 4000, 9216, 12000 or 55467. Without this line GPIO15 (D15)
+                                // chooses it at every start, which is chance when nothing is connected to that pin.
+
+#if defined(TUNER_CRYSTAL) && TUNER_CRYSTAL != 4000 && TUNER_CRYSTAL != 9216 && TUNER_CRYSTAL != 12000 && TUNER_CRYSTAL != 55467
+#error "TUNER_CRYSTAL has to be 4000, 9216, 12000 or 55467"
+#endif
+
 #if defined(HEADLESS) && defined(ATTAKY)
 #error "HEADLESS is for the classic ESP32, it can not be combined with ATTAKY"
 #endif

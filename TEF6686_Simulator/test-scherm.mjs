@@ -151,6 +151,13 @@ try {
   await c.press([BAND, MODE], 2100);
   check('en weer los', await c.same(SIDE, main));
 
+  c.send('i');
+  check('keuze van het kristal', await until(() => c.lines.some(l => /^i\d+,9216,[01]$/.test(l)), 3000), c.lines.findLast(l => l[0] === 'i'));
+  c.send('T98000'); await sleep(1500); c.send('p1'); await sleep(1000);
+  await c.press([BW, BAND], 600); await sleep(1000); await c.press([MODE]); await sleep(1000); from = c.lines.length;
+  check('MPX op het scherm en daarna weer naar de client', await until(() => c.lines.slice(from).some(l => /^p\d{6},/.test(l)), 5000));
+  c.send('p0'); await sleep(300);
+
   c.send('T648'); await sleep(2500);
   await c.press([BAND], 1300);
   check('lang BAND op AM: scherm gedimd', await until(() => c.light < 40, 3000), c.light);

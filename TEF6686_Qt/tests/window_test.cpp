@@ -1,0 +1,102 @@
+#include <QPushButton>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include "MainWindow.h"
+#include "Panel.h"
+#include "Screen.h"
+
+// Een tuner die alleen doet wat het venster nodig heeft. Hij kan een aantal keer niet antwoorden op s1
+struct FakeTuner {
+    QTcpServer server;
+    QTcpSocket *socket = nullptr;
+    int ignore = 0, asked = 0;
+    bool in = false;
+    FakeTuner() {
+        server.listen(QHostAddress::LocalHost);
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [this] {
+            socket = server.nextPendingConnection();
+            in = false;
+            socket->write("abcdefghijklmnop\n");
+            QObject::connect(socket, &QTcpSocket::readyRead, socket, [this] {
+                while (socket->canReadLine()) {
+                    const QByteArray line = socket->readLine().trimmed();
+                    if (!in) { in = true; socket->write("o1,0\n"); }
+                    else if (line == "x") socket->write("OK\nT98000\n");
+                    else if (line.startsWith('k')) socket->write("k\n");
+                    else if (line == "s1" && ++asked && ignore-- <= 0) socket->write("s1\n#S\n");
+                }
+            });
+        });
+    }
+};
+
+class WindowTest : public QObject {
+    Q_OBJECT
+    QTemporaryDir dir;
+private slots:
+    void initTestCase() {                                    // Niet in de instellingen van de gebruiker
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+    }
+    void keysStay_data() {
+        QTest::addColumn<int>("ignore");
+        QTest::newRow("meteen hersteld") << 0;
+        QTest::newRow("een antwoord kwijt") << 1;
+        QTest::newRow("lang geen antwoord") << 4;            // Dan begint het verbinden opnieuw
+    }
+    void keysStay() {
+        QFETCH(int, ignore);
+        FakeTuner tuner;
+        MainWindow window;
+        window.show();
+        auto *key = window.findChild<QPushButton *>("MODE");
+        auto *screen = window.findChild<Screen *>();
+        QVERIFY(key && screen && !key->isVisible());
+        window.connectNetwork("127.0.0.1", tuner.server.serverPort(), "x");
+        QTRY_VERIFY(key->isVisible());
+        tuner.ignore = ignore;
+        const int before = tuner.asked;
+        tuner.socket->write("#?\n");                         // Beschadigd: de app vraagt het scherm opnieuw
+        QTRY_VERIFY_WITH_TIMEOUT(tuner.asked > before + ignore, 30000);
+        QTRY_VERIFY(key->isVisible() && screen->isVisible());
+    }
+    void keysFit() {                                         // Ook in een klein venster, en met de grafiek aan en uit
+        FakeTuner tuner;
+        MainWindow window;
+        window.resize(100, 100);
+        window.show();
+        window.connectNetwork("127.0.0.1", tuner.server.serverPort(), "x");
+        auto *screen = window.findChild<Screen *>();
+        QTRY_VERIFY(screen->isVisible());
+        const auto fits = [&] {
+            QTest::qWait(100);
+            const QRect all = window.centralWidget()->rect();
+            for (auto *key : window.findChildren<PanelKey *>()) {
+                if (!key->isVisible()) continue;
+                const QRect at(key->mapTo(window.centralWidget(), QPoint()), key->size());
+                const QRect picture(screen->mapTo(window.centralWidget(), QPoint()), screen->size());
+                if (key->height() < key->sizeHint().height() || !all.contains(at) || picture.intersects(at)) {
+                    qWarning() << key->text() << at << picture << all;
+                    return false;
+                }
+            }
+            return true;
+        };
+        QVERIFY(fits());
+        QPushButton *graph = nullptr;
+        for (auto *b : window.findChildren<QPushButton *>()) if (b->text() == "MPX-grafiek") graph = b;
+        QVERIFY(graph);
+        graph->click();
+        QVERIFY(fits());
+        graph->click();
+        QVERIFY(fits());
+        window.resize(100, 100);
+        QVERIFY(fits());
+    }
+};
+
+QTEST_MAIN(WindowTest)
+#include "window_test.moc"

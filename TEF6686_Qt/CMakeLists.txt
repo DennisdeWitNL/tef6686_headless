@@ -47,4 +47,12 @@ if(BUILD_TESTING)
     qt_add_resources(tuner_test test_assets PREFIX / BASE resources FILES resources/display-assets.json)
     target_link_libraries(tuner_test PRIVATE tuner Qt6::Test)
     add_test(NAME tuner_test COMMAND tuner_test)
+    qt_add_executable(window_test tests/window_test.cpp
+        src/MainWindow.cpp src/MainWindow.h
+        src/ScanPlot.cpp src/ScanPlot.h
+        src/MpxPlot.cpp src/MpxPlot.h
+        src/Panel.cpp src/Panel.h)
+    qt_add_resources(window_test window_assets PREFIX / BASE resources FILES resources/display-assets.json)
+    target_link_libraries(window_test PRIVATE tuner Qt6::Test)
+    add_test(NAME window_test COMMAND window_test)
 endif()
