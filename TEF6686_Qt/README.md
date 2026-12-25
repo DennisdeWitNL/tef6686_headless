@@ -27,7 +27,7 @@ Met de nieuwste headless-firmware toont het venster het echte scherm van de tune
 | Draaiknop | scrollwiel, ↺ en ↻ | pijltjes |
 | Op de draaiknop drukken | *Draaiknop* | Enter of spatie |
 | BAND, MODE, BW | de knoppen, ingedrukt houden voor lang | B, M, W |
-| Twee tegelijk, zoals BW + BAND | rechtsklik (of Shift-klik) op de ene knop en klik op de andere, of *Combinatie* | beide toetsen samen, zoals W + B |
+| Twee tegelijk, zoals BW + BAND | rechtsklik (of Shift-klik) op de ene knop en klik (links of rechts) op de andere, of *Combinatie* | beide toetsen samen, zoals W + B |
 
 - Lang op MODE opent het menu, lang op BAND de uitgebreide RDS. Klik eerst op het beeld als het toetsenbord niets doet.
 - Zolang er een menu openstaat, doen de overige knoppen van het programma niets.

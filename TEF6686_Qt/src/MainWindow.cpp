@@ -184,12 +184,16 @@ QWidget *MainWindow::buildKeys() {
     const auto key = [this, row](const QString &text, int code, const QString &tip) {
         auto *b = new QPushButton(text);
         b->setFocusPolicy(Qt::NoFocus);
-        b->setToolTip(tip + tr("\nRechtsklik of Shift-klik: vastzetten, en klik dan op de knop die tegelijk moet"));
+        b->setToolTip(tip + tr("\nRechtsklik of Shift-klik: vastzetten, en klik dan (links of rechts) op de knop die tegelijk moet"));
         b->setObjectName(text);
         keyButtons[code] = b;
         // Vastzetten is nog niet indrukken: anders telt de eerste knop als lang ingedrukt voordat de tweede erbij is
         b->setContextMenuPolicy(Qt::CustomContextMenu);
-        connect(b, &QPushButton::customContextMenuRequested, this, [this, code] { arm(armed == code ? 0 : code); });
+        connect(b, &QPushButton::customContextMenuRequested, this, [this, code] {
+            const int first = armed;
+            arm(first ? 0 : code);
+            if (first && first != code) combine(first, code);    // De tweede knop mag ook met rechts
+        });
         connect(b, &QPushButton::pressed, this, [this, code] {
             if (!armed && QApplication::keyboardModifiers().testFlag(Qt::ShiftModifier)) return arm(code);
             const int first = armed;

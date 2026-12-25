@@ -110,7 +110,7 @@ const xdr = net.createServer(socket => {
   const send = line => { if ((!isScreen(line) || mirrors.has(send)) && (line[0] !== '$' || display) && (line[0] !== 'p' || mpx)) socket.write(line + '\n', 'latin1'); };
   let buffer = '', allowed = false;
   socket.setNoDelay(true);
-  send(salt);
+  socket.write(salt + '\n');                               // Niet via send(): een begroeting met een p leek op een MPX-regel
   socket.on('data', chunk => {
     const lines = (buffer + chunk.toString('latin1')).split('\n');
     buffer = lines.pop();
