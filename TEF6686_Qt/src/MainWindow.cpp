@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include <QAbstractItemView>
+#include <QActionGroup>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QComboBox>
@@ -28,6 +29,7 @@
 #include <cmath>
 
 #include "Display.h"
+#include "Language.h"
 #include "MpxPlot.h"
 #include "Panel.h"
 #include "ScanPlot.h"
@@ -40,6 +42,9 @@ static const QList<Filter> AM_FILTERS = {{5, "1,8"}, {6, "2"}, {7, "2,4"}, {1, "
 static const QList<Filter> WIDE_FILTERS = {{1, "3"}, {2, "4"}, {3, "6"}, {4, "8"}};            // SAM en NFM
 static const QList<Filter> SSB_FILTERS = {{1, "1,5"}, {2, "2,1"}, {3, "2,7"}, {4, "4"}};
 static const QList<Filter> CW_FILTERS = {{1, "0,2"}, {2, "1,5"}, {3, "2,1"}, {4, "2,7"}};      // Ook RTTY en PSK31
+
+// De getallen in de lijsten en teksten hebben een komma; in het Engels hoort daar een punt
+static QString decimal(QString number) { return number.replace(',', QLocale().decimalPoint()); }
 
 MainWindow::MainWindow() {
     display = new Display(tuner);
@@ -351,12 +356,12 @@ QWidget *MainWindow::buildControls() {
     stepBox->setAccessibleName(tr("Stapgrootte"));
     connect(stepBox, &QComboBox::currentIndexChanged, this, [this](int i) { display->setStep(i); });
     frequency = new QLineEdit;
-    frequency->setPlaceholderText("98,0");
+    frequency->setPlaceholderText(decimal("98,0"));
     frequency->setToolTip(tr("FM: 46 t/m 327,1 MHz. AM: 5 t/m 32766 kHz. Boven 210,3 MHz ontvangt de tuner niet overal"));
     unit = new PanelChoice;
     unit->addItems({"MHz", "kHz"});
     unit->setAccessibleName(tr("Eenheid"));
-    connect(unit, &QComboBox::currentIndexChanged, this, [this](int i) { frequency->setPlaceholderText(i ? "648" : "98,0"); });
+    connect(unit, &QComboBox::currentIndexChanged, this, [this](int i) { frequency->setPlaceholderText(i ? "648" : decimal("98,0")); });
     frequency->setAccessibleName(tr("Frequentie"));
     frequency->setMaximumWidth(110);
     connect(frequency, &QLineEdit::returnPressed, this, &MainWindow::tuneText);
@@ -422,7 +427,7 @@ QWidget *MainWindow::buildControls() {
     first->setSpacing(6);
     second->setSpacing(6);
     second->addWidget(button("FM", [this] { link.send("M0"); }));
-    auto *below = button("74–87,5", [this] { tune(lowFM); });
+    auto *below = button(decimal("74–87,5"), [this] { tune(lowFM); });
     below->setToolTip(tr("De band onder FM (3,5 meter), op de laatste frequentie daar"));
     second->addWidget(below);
     second->addWidget(button("AM", [this] { link.send("M1"); }));
@@ -458,9 +463,9 @@ void MainWindow::buildMenus() {
     compact->setCheckable(true);
     compact->setShortcut(QKeySequence("Ctrl+D"));
     connect(compact, &QAction::toggled, this, &MainWindow::setCompact);
-    auto *top = view->addAction(tr("Altijd &bovenop"));
-    top->setCheckable(true);
-    connect(top, &QAction::toggled, this, [this](bool on) {
+    onTop = view->addAction(tr("Altijd &bovenop"));
+    onTop->setCheckable(true);
+    connect(onTop, &QAction::toggled, this, [this](bool on) {
         setWindowFlag(Qt::WindowStaysOnTopHint, on);
         show();
     });
@@ -483,6 +488,22 @@ void MainWindow::buildMenus() {
     showLog = view->addAction(tr("&Ruwe gegevens"));
     showLog->setCheckable(true);
     connect(showLog, &QAction::toggled, this, [this](bool on) { log->setVisible(on && !compact->isChecked()); });
+    view->addSeparator();
+    QMenu *languages = view->addMenu("Language / Taal");     // In beide talen, om hem altijd terug te kunnen vinden
+    auto *group = new QActionGroup(this);
+    const QString now = Language::saved();
+    for (const auto &[code, text] : {std::pair<QString, QString>{"en", "English"}, {"nl", "Nederlands"}}) {
+        QAction *choice = languages->addAction(text);
+        choice->setObjectName("language-" + code);
+        choice->setCheckable(true);
+        choice->setChecked(code == now);
+        group->addAction(choice);
+        connect(choice, &QAction::triggered, this, [this, code = code] {
+            if (code == Language::saved()) return;
+            Language::save(code);
+            emit languageChosen(code);
+        });
+    }
 }
 
 void MainWindow::setCompact(bool on) {
@@ -505,6 +526,29 @@ void MainWindow::showMpx() {
     mpxButton->setChecked(true);
     mpxPlot->show();
     updateMpx();
+}
+
+MainWindow::Session MainWindow::session() const {
+    Session s = last;
+    if (!link.isOpen()) s.port = s.host = QString();
+    s.name = name;
+    s.step = stepBox->currentIndex();
+    s.mpx = mpxButton->isChecked();
+    s.compact = compact->isChecked();
+    s.onTop = onTop->isChecked();
+    s.geometry = saveGeometry();
+    return s;
+}
+
+void MainWindow::resume(const Session &s) {
+    if (s.compact) compact->setChecked(true);
+    if (s.onTop) onTop->setChecked(true);
+    stepBox->setCurrentIndex(s.step);
+    if (!s.port.isEmpty()) connectSerial(s.port);
+    else if (!s.host.isEmpty()) connectNetwork(s.host, s.netPort, s.password);
+    if (s.mpx) { mpxButton->setChecked(true); mpxPlot->setVisible(!s.compact); updateMpx(); }
+    if (!s.name.isEmpty()) setName(s.name);
+    QTimer::singleShot(0, this, [this, was = s.geometry] { restoreGeometry(was); });   // Na de maat die compact zelf kiest
 }
 
 void MainWindow::newWindow() {
@@ -593,12 +637,18 @@ void MainWindow::begin(const QString &key, const QString &label) {
 
 void MainWindow::connectSerial(const QString &port) {
     begin("usb-" + port.section('/', -1), port.section('/', -1));
+    last = {};
+    last.port = port;
     link.openSerial(port);
     updateControls();
 }
 
 void MainWindow::connectNetwork(const QString &host, quint16 port, const QString &password) {
     begin(QString("net-%1:%2").arg(host).arg(port), QString("%1:%2").arg(host).arg(port));
+    last = {};
+    last.host = host;
+    last.netPort = port;
+    last.password = password;
     link.openNetwork(host, port, password);
     updateControls();
 }
@@ -666,7 +716,7 @@ void MainWindow::showCrystal() {
     } else if (!c.khz) {
         text = tr("De tuner geeft dit niet door. Zet eerst de nieuwste headless-firmware erop.");
     } else {
-        text = tr("Gekozen kristal: %1 MHz").arg(QString::number(c.khz / 1000., 'g', 5).replace('.', ','));
+        text = tr("Gekozen kristal: %1 MHz").arg(QLocale().toString(c.khz / 1000., 'g', 5));
         if (c.adc >= 0) text += tr("\nMeting op D15 bij de start: %1 (van 0 tot 4095)").arg(c.adc);
         text += c.adc < 0 ? tr("\n\nDit staat vast in de firmware; D15 telt niet mee.")
               : c.open ? tr("\n\nD15 is niet aangesloten. De meting is dus toeval en kan na elke start anders zijn.")
@@ -748,7 +798,7 @@ void MainWindow::updateModes() {
     if (kind != filterKind) {
         filterKind = kind;
         bandwidth->clear();
-        if (kind) for (const Filter &f : *lists[kind]) bandwidth->addItem(tr("Bandbreedte: %1 kHz").arg(f.khz), BANDWIDTHS[f.choice] * 1000);
+        if (kind) for (const Filter &f : *lists[kind]) bandwidth->addItem(tr("Bandbreedte: %1 kHz").arg(decimal(f.khz)), BANDWIDTHS[f.choice] * 1000);
         else for (int khz : BANDWIDTHS) bandwidth->addItem(khz ? tr("Bandbreedte: %1 kHz").arg(khz) : tr("Bandbreedte: auto"), khz * 1000);
     }
     if (tuner.hasMore && tuner.more.bwSet >= 0 && tuner.more.bwSet < int(std::size(BANDWIDTHS)))

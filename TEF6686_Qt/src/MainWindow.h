@@ -28,7 +28,20 @@ public:
     void connectSerial(const QString &port);
     void connectNetwork(const QString &host, quint16 port, const QString &password);
     void showMpx();
+    // Alles om na het wisselen van de taal in een nieuw venster verder te gaan
+    struct Session {
+        QString port, host, password, name;
+        quint16 netPort = 0;
+        int step = 0;
+        bool mpx = false, compact = false, onTop = false;
+        QByteArray geometry;
+    };
+    Session session() const;
+    void resume(const Session &session);
     static void newWindow();          // Start het programma nog een keer
+
+signals:
+    void languageChosen(const QString &code);
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -66,6 +79,7 @@ private:
     Tuner tuner;
     Link link;
     QTimer knock, frame, ports, mpxWait, screenWait, alive, silence;
+    Session last;                          // Waarmee we verbonden zijn
     QString target, targetLabel, name;     // target: waaronder naam, volume en venster bewaard worden
     QStringList portList;
     bool wasAM = false;
@@ -94,5 +108,5 @@ private:
     QSlider *volume;
     QLabel *statusText;
     QPlainTextEdit *log;
-    QAction *compact, *nameAction, *showPlot, *showLog, *mirror;
+    QAction *compact, *nameAction, *showPlot, *showLog, *mirror, *onTop;
 };

@@ -2,6 +2,11 @@
 
 Virtueel display en bediening voor een TEF6686-tuner met de headless-firmware (`../Arduino/TEF6686_ESP32`), voor macOS en Windows. Eén venster per tuner; start het programma zo vaak als je tuners hebt.
 
+## Taal
+Het programma is Engels, tenzij je bij *View → Language / Taal* voor *Nederlands* kiest. Dat werkt meteen (de verbinding wordt even opnieuw gemaakt) en blijft bewaard; andere open vensters volgen als je ze opnieuw start. Hieronder staan de Nederlandse namen. De taal van het scherm van de tuner zelf stel je in het menu van de tuner in.
+
+De teksten in de broncode zijn Nederlands, met de Engelse in `resources/en.json`. Een test controleert of er geen ontbreekt.
+
 ## Meerdere tuners
 - **Windows:** start `TEF6686Display.exe` gewoon nog een keer. **macOS:** *Tuner → Nieuw venster* (Cmd+N), of rechtsklik op het pictogram in het Dock. (Dubbelklikken haalt op de Mac het open venster naar voren.)
 - Elk venster is een los programma. Een poort die al in een ander venster open is, staat zo in de lijst.

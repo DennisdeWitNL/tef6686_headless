@@ -4,6 +4,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include "Language.h"
 #include "MainWindow.h"
 #include "Panel.h"
 #include "Screen.h"
@@ -63,7 +64,15 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(tuner.asked > before + ignore, 30000);
         QTRY_VERIFY(key->isVisible() && screen->isVisible());
     }
+    void keysFit_data() {
+        QTest::addColumn<QString>("code");
+        QTest::newRow("Engels") << "en";
+        QTest::newRow("Nederlands") << "nl";
+    }
     void keysFit() {                                         // Ook in een klein venster, en met de grafiek aan en uit
+        QFETCH(QString, code);
+        Language language;
+        language.use(code);
         FakeTuner tuner;
         MainWindow window;
         window.resize(100, 100);
@@ -87,7 +96,7 @@ private slots:
         };
         QVERIFY(fits());
         QPushButton *graph = nullptr;
-        for (auto *b : window.findChildren<QPushButton *>()) if (b->text() == "MPX-grafiek") graph = b;
+        for (auto *b : window.findChildren<QPushButton *>()) if (b->text() == MainWindow::tr("MPX-grafiek")) graph = b;
         QVERIFY(graph);
         graph->click();
         QVERIFY(fits());
@@ -95,6 +104,29 @@ private slots:
         QVERIFY(fits());
         window.resize(100, 100);
         QVERIFY(fits());
+    }
+    void languageMenu() {                                    // Engels is de standaard; kiezen bewaart en meldt het
+        QCOMPARE(Language::saved(), QString("en"));
+        FakeTuner tuner;
+        MainWindow window;
+        window.show();
+        QSignalSpy chosen(&window, &MainWindow::languageChosen);
+        auto *english = window.findChild<QAction *>("language-en"), *dutch = window.findChild<QAction *>("language-nl");
+        QVERIFY(english && dutch && english->isChecked());
+        english->trigger();
+        QCOMPARE(chosen.count(), 0);
+        window.connectNetwork("127.0.0.1", tuner.server.serverPort(), "x");
+        dutch->trigger();
+        QCOMPARE(chosen.count(), 1);
+        QCOMPARE(Language::saved(), QString("nl"));
+        const auto session = window.session();
+        window.close();
+        MainWindow next;                                     // Het nieuwe venster gaat verder met dezelfde tuner
+        next.show();
+        next.resume(session);
+        auto *key = next.findChild<QPushButton *>("MODE");
+        QTRY_VERIFY(key->isVisible());
+        Language::save("en");
     }
 };
 

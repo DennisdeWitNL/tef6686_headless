@@ -4,6 +4,7 @@
 #include <QtTest>
 
 #include "Display.h"
+#include "Language.h"
 #include "Link.h"
 #include "Screen.h"
 #include "Tuner.h"
@@ -149,6 +150,34 @@ private slots:
         QCOMPARE(s.image().pixelColor(5, 5), QColor(Qt::black));
         QCOMPARE(s.grab().toImage().pixelColor(9, 9), QColor(Qt::white));
         QTRY_COMPARE(s.grab().toImage().pixelColor(9, 9), QColor(Qt::black));
+    }
+    void language() {                                        // Elke tekst in de broncode heeft een Engelse, met dezelfde %1
+        Language language;
+        language.use("en");
+        static const QRegularExpression call("\\b(?:tr|text)\\(\\s*((?:\"(?:[^\"\\\\]|\\\\.)*\"\\s*)+)\\)"), part("\"((?:[^\"\\\\]|\\\\.)*)\"");
+        int count = 0;
+        const QDir dir(SOURCE_DIR);
+        for (const QString &name : dir.entryList({"*.cpp", "*.h"})) {
+            QFile file(dir.filePath(name));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            auto calls = call.globalMatch(QString::fromUtf8(file.readAll()));
+            while (calls.hasNext()) {
+                QString source;
+                auto parts = part.globalMatch(calls.next().captured(1));
+                while (parts.hasNext()) source += parts.next().captured(1);
+                source.replace("\\n", "\n").replace("\\\"", "\"");
+                const QString english = language.translate("", source.toUtf8());
+                QVERIFY2(!english.isEmpty(), qPrintable(name + ": " + source));
+                for (int i = 1; i < 5; i++) QCOMPARE(english.contains("%" + QString::number(i)), source.contains("%" + QString::number(i)));
+                count++;
+            }
+        }
+        QVERIFY(count > 120);
+        QCOMPARE(Link::tr("Het wachtwoord klopt niet"), QString("The password is incorrect"));
+        QCOMPARE(QLocale().toString(9.5), QString("9.5"));
+        language.use("nl");
+        QCOMPARE(Link::tr("Het wachtwoord klopt niet"), QString("Het wachtwoord klopt niet"));
+        QCOMPARE(QLocale().toString(9.5), QString("9,5"));
     }
     void rubbish() {
         Tuner t;
