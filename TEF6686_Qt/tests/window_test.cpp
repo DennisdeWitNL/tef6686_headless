@@ -1,8 +1,14 @@
+#include <QLabel>
 #include <QPushButton>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest>
+
+#ifdef Q_OS_MACOS
+#include <util.h>
+#include <unistd.h>
+#endif
 
 #include "Language.h"
 #include "MainWindow.h"
@@ -64,6 +70,35 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(tuner.asked > before + ignore, 30000);
         QTRY_VERIFY(key->isVisible() && screen->isVisible());
     }
+#ifdef Q_OS_MACOS
+    void rescue_data() {
+        QTest::addColumn<QByteArray>("says");
+        QTest::newRow("stil") << QByteArray();
+        QTest::newRow("foutmelding") << QByteArray("ERROR: no supported TEF668x tuner found\n");
+    }
+    void rescue() {                                          // Een tuner die vastzit na het aanzetten van de computer
+        QFETCH(QByteArray, says);
+        int master, slave;
+        char path[128];
+        QCOMPARE(openpty(&master, &slave, path, nullptr, nullptr), 0);
+        MainWindow window;
+        window.show();
+        window.connectSerial(path);
+        const auto shows = [&](const QString &text) {
+            for (auto *label : window.findChildren<QLabel *>()) if (label->text().contains(text)) return true;
+            return false;
+        };
+        const QString restarting = MainWindow::tr("%1: geen antwoord, de tuner wordt opnieuw gestart (%2 van 3)…").section("%1", 1).section("%2", 0, 0);
+        QVERIFY(!shows(restarting));
+        if (!says.isEmpty()) QCOMPARE(write(master, says.constData(), says.size()), says.size());
+        QTRY_VERIFY_WITH_TIMEOUT(shows(restarting), says.isEmpty() ? 9000 : 3000);
+        QCOMPARE(write(master, "OK\nT98000\n", 10), 10);
+        QTest::qWait(500);
+        QVERIFY(!shows(restarting));                         // Verbonden: geen nieuwe reset
+        ::close(slave);
+        ::close(master);
+    }
+#endif
     void keysFit_data() {
         QTest::addColumn<QString>("code");
         QTest::newRow("Engels") << "en";

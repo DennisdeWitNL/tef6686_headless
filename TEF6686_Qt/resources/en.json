@@ -1,4 +1,6 @@
 {
+ "%1: geen antwoord van de tuner. Trek de USB-kabel eruit en steek hem er weer in": "%1: no answer from the tuner. Unplug the USB cable and plug it in again",
+ "%1: geen antwoord, de tuner wordt opnieuw gestart (%2 van 3)…": "%1: no answer, restarting the tuner (%2 of 3)…",
  "Display van de tuner": "Tuner display",
  "Geen antwoord van de tuner": "No answer from the tuner",
  "%1 is al open in een ander venster": "%1 is already open in another window",
