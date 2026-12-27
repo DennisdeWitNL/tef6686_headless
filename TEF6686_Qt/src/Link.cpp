@@ -123,18 +123,9 @@ void Link::setSpeed(qint32 baud) {
     serial->setBaudRate(baud);
 }
 
-void Link::resetBoard() {
-    if (!serial) return;
-    serial->setDataTerminalReady(false);                     // BOOT los: anders start hij in de flashstand
-    serial->setRequestToSend(true);
-    buffer.clear();
-    QTimer::singleShot(100, serial, [port = serial] { port->setRequestToSend(false); });
-}
-
 void Link::close() {
     if (!active) return;
     if (usable) {                                            // Netjes afmelden
-        device->disconnect(this);                            // Een fout hierbij is geen nieuws meer, ook niet voor een venster dat sluit
         device->write("X\n");
         if (serial) serial->waitForBytesWritten(300); else socket->waitForBytesWritten(300);
     }

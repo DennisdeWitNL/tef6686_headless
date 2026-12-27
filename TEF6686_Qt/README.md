@@ -19,7 +19,6 @@ De teksten in de broncode zijn Nederlands, met de Engelse in `resources/en.json`
 
 ## Verbinden
 - **USB:** kies de poort en klik op *Verbinden*. Eén programma tegelijk kan een poort gebruiken, dus sluit XDR-GTK en de Serial Monitor.
-- Komt er via USB geen antwoord, dan start het programma de tuner na 7 seconden zelf opnieuw, hooguit drie keer. Dat helpt als hij vastzit na het aanzetten van de computer. Het bordje moet daarvoor reset en BOOT via USB kunnen bedienen, zoals bij het flashen zonder knoppen.
 - **Netwerk:** kies *Netwerk (wifi of simulator)*. Voor de simulator: `localhost`, poort `7373`, wachtwoord `password`. Met `--connect adres:poort --password wachtwoord` gaat het meteen; het wachtwoord wordt niet bewaard.
 
 Met gewone firmware werkt het ook, maar dan blijven onder meer de Δ-meter, CN, iMS en EQ leeg.

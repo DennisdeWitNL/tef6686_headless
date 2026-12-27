@@ -518,16 +518,12 @@ static void HeadlessSettings() {
   if (!fixedsquelch) usesquelch = false;                                                        // No squelch knob
 }
 
-// An error that stops the start-up has no screen to appear on: show it on the serial port, and then start again. When
-// the computer is switched on the USB power can come up too slowly for the tuner, and nobody is there to replug it
+// An error that stops the start-up has no screen to appear on: repeat it on the serial port
 static void HeadlessHalt(const char *text) {
-  for (byte i = 0; i < 3; i++) {
+  for (;;) {
     Serial.printf("ERROR: %s\n", text);
     delay(2000);
   }
-  Serial.flush();
-  Tuner_Reset();
-  ESP.restart();
 }
 #endif
 

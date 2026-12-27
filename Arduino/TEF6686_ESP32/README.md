@@ -52,7 +52,7 @@ To try it without a client, open a serial monitor at 115200 baud with a newline 
 | `i` | How the crystal of the tuner was chosen at the start: `i<reading of GPIO15>,<kHz>,<1 when nothing is connected to GPIO15>`. The reading is -1 when `TUNER_CRYSTAL` in `src/config.h` sets the crystal. An open pin gives a different choice from one start to the next: connect 10k to GND for 9.216 MHz, 10k to 3V3 for 4 MHz, or a divider that gives 1 V for 12 MHz or 2 V for 55.46667 MHz |
 | `X` | Disconnect |
 
-When the tuner is not found the serial port shows a line that starts with `ERROR:` three times, and after 6 seconds the ESP32 starts again. The menu can not be reached in this build; settings stored earlier by a normal build stay in use, except for the squelch, the screen saver, the power-off timer and the USB mode.
+When the tuner is not found the serial port repeats a line that starts with `ERROR:`. The menu can not be reached in this build; settings stored earlier by a normal build stay in use, except for the squelch, the screen saver, the power-off timer and the USB mode.
 
 ## Shortwave schedule
 The station names shown on LW, MW and SW come from the EiBi shortwave schedule by Eike Bierwirth, http://www.eibispace.de/. The tuner downloads the current schedule on request (Download EiBi schedule under AM settings) and stores a compact copy in its flash. EiBi lists are free to use within third-party software; please report mistakes in the schedule to EiBi, not here.

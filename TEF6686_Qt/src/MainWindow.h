@@ -70,7 +70,6 @@ private:
     void screenLine(const QByteArray &line);
     void showScreen(bool on);
     void restart();                          // Begin opnieuw met verbinden, op dezelfde poort
-    void askTuner();                         // Vraag om antwoord tot het komt; blijft het uit, dan volgt een reset
     void combine(int first, int second);
     void arm(int key);                       // Zet een knop vast voor een combinatie, 0 laat los
     void light();                            // De lampjes volgen de toetsen die ingedrukt zijn of vaststaan
@@ -79,7 +78,7 @@ private:
 
     Tuner tuner;
     Link link;
-    QTimer knock, frame, ports, mpxWait, screenWait, alive, silence, rescue;
+    QTimer knock, frame, ports, mpxWait, screenWait, alive, silence;
     Session last;                          // Waarmee we verbonden zijn
     QString target, targetLabel, name;     // target: waaronder naam, volume en venster bewaard worden
     QStringList portList;
@@ -92,7 +91,6 @@ private:
     // Het scherm van de firmware: eerst een snellere verbinding vragen (alleen USB), dan het scherm
     enum Stage { Idle, AskSpeed, TrySpeed, AskScreen, Mirroring } stage = Idle;
     bool mirrored = false;                   // Het scherm heeft in deze verbinding al gewerkt: dan niet opgeven
-    int resets = 0;                          // Keren dat we de ESP32 opnieuw startten omdat er geen antwoord kwam
     int missed = 0;                          // Keren dat s1 geen antwoord kreeg
 
     Display *display;

@@ -94,23 +94,14 @@ MainWindow::MainWindow() {
     });
     connect(&link, &Link::ready, this, [this] {
         // De ESP32 start soms opnieuw als de poort opengaat: blijf vragen tot de firmware antwoordt
-        resets = 0;
+        link.send("x");
+        knock.start(1000);
         status(tr("%1: wachten op antwoord van de tuner…").arg(targetLabel));
-        askTuner();
     });
     connect(&link, &Link::closed, this, &MainWindow::finish);
     connect(&knock, &QTimer::timeout, this, [this] { link.send("x"); });
-    rescue.setSingleShot(true);
-    connect(&rescue, &QTimer::timeout, this, [this] {        // Na het aanzetten van de computer kan de ESP32 vastzitten
-        if (resets >= 3) return status(tr("%1: geen antwoord van de tuner. Trek de USB-kabel eruit en steek hem er weer in").arg(targetLabel));
-        status(tr("%1: geen antwoord, de tuner wordt opnieuw gestart (%2 van 3)…").arg(targetLabel).arg(++resets));
-        link.resetBoard();
-        askTuner();
-    });
     connect(&tuner, &Tuner::connected, this, [this] {
         knock.stop();
-        rescue.stop();
-        resets = 0;
         link.send("d1");                                     // Ook de gegevens voor het display
         link.send("i");
         link.send("Y" + QByteArray::number(volume->value()));
@@ -150,10 +141,7 @@ MainWindow::MainWindow() {
     connect(screen, &Screen::turned, this, [this](int clicks) { link.send("r" + QByteArray::number(clicks)); });
     connect(screen, &Screen::touched, this, [this](int x, int y) { link.send("q" + QByteArray::number(x) + "," + QByteArray::number(y)); });
     connect(screen, &Screen::released, this, [this] { link.send("q"); });
-    connect(&tuner, &Tuner::problem, this, [this](const QString &text) {
-        status(targetLabel + ": " + text);
-        if (rescue.isActive() && resets < 3) rescue.start(1500);     // De tunerchip startte niet: wachten helpt niet meer
-    });
+    connect(&tuner, &Tuner::problem, this, [this](const QString &text) { status(targetLabel + ": " + text); });
     connect(&tuner, &Tuner::changed, this, &MainWindow::updateControls);
     connect(&tuner, &Tuner::crystalKnown, this, [this] {
         if (tuner.crystal.open) status(tr("%1: verbonden. D15 is niet aangesloten: zie Tuner → Kristal en D15").arg(targetLabel));
@@ -339,15 +327,8 @@ void MainWindow::restart() {
     tuner.reset();
     display->setMessage(tr("Verbinden..."));
     status(tr("%1: wachten op antwoord van de tuner…").arg(targetLabel));
-    askTuner();
-}
-
-void MainWindow::askTuner() {
     link.send("x");
     knock.start(1000);
-    // Ruim: na een verbroken snelle verbinding luistert de firmware pas na 6 s weer op 115200 baud, en de eerste start
-    // na het flashen duurt lang
-    if (link.isSerial()) rescue.start(7000 + resets * 8000);
 }
 
 void MainWindow::showScreen(bool on) {
@@ -633,7 +614,6 @@ void MainWindow::toggleConnection() {
 void MainWindow::begin(const QString &key, const QString &label) {
     if (link.isOpen()) link.close();
     knock.stop();
-    rescue.stop();
     tuner.reset();
     damaged = missed = 0;
     mirrored = false;
@@ -676,7 +656,6 @@ void MainWindow::connectNetwork(const QString &host, quint16 port, const QString
 void MainWindow::finish(const QString &text) {
     if (!target.isEmpty()) QSettings().setValue(target + "/volume", volume->value());
     knock.stop();
-    rescue.stop();
     tuner.reset();
     mirrored = false;
     stage = Idle;

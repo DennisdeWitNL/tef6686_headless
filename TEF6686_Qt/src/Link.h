@@ -20,7 +20,6 @@ public:
     void send(const QByteArray &line);
     bool isSerial() const { return serial; }
     void setSpeed(qint32 baud);
-    void resetBoard();               // Alleen USB: start de ESP32 opnieuw, zoals de knop EN op het bordje
     // Gebruikt een ander venster van dit programma deze USB-poort?
     static bool inUse(const QString &port);
 
