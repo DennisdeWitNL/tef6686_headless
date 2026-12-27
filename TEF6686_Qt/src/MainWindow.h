@@ -79,6 +79,8 @@ private:
     Tuner tuner;
     Link link;
     QTimer knock, frame, ports, mpxWait, screenWait, alive, silence;
+    QTimer crystalWait;                      // Vraagt het kristal tot er antwoord is
+    int crystalAsked = 0;
     Session last;                          // Waarmee we verbonden zijn
     QString target, targetLabel, name;     // target: waaronder naam, volume en venster bewaard worden
     QStringList portList;

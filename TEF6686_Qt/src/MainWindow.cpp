@@ -8,6 +8,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QEventLoop>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -103,7 +104,8 @@ MainWindow::MainWindow() {
     connect(&tuner, &Tuner::connected, this, [this] {
         knock.stop();
         link.send("d1");                                     // Ook de gegevens voor het display
-        link.send("i");
+        crystalAsked = 0;
+        crystalWait.start(1000);
         link.send("Y" + QByteArray::number(volume->value()));
         status(tr("%1: verbonden").arg(targetLabel));
         askScreen();
@@ -143,7 +145,16 @@ MainWindow::MainWindow() {
     connect(screen, &Screen::released, this, [this] { link.send("q"); });
     connect(&tuner, &Tuner::problem, this, [this](const QString &text) { status(targetLabel + ": " + text); });
     connect(&tuner, &Tuner::changed, this, &MainWindow::updateControls);
+    // Vraag het kristal pas als de snelheid van de USB-poort vaststaat, anders gaat het antwoord verloren bij het omschakelen.
+    // En nog eens als er niets komt: in een menu slaat de tuner deze vraag over
+    connect(&crystalWait, &QTimer::timeout, this, [this] {
+        if (!tuner.on || tuner.crystal.khz || crystalAsked >= 10) return crystalWait.stop();
+        if (stage == AskSpeed || stage == TrySpeed) return;
+        crystalAsked++;
+        link.send("i");
+    });
     connect(&tuner, &Tuner::crystalKnown, this, [this] {
+        crystalWait.stop();
         if (tuner.crystal.open) status(tr("%1: verbonden. D15 is niet aangesloten: zie Tuner → Kristal en D15").arg(targetLabel));
     });
     connect(&tuner, &Tuner::scanned, this, [this] {
@@ -711,12 +722,19 @@ void MainWindow::askName() {
 
 // Welk kristal de firmware bij de start koos, en of dat toeval was
 void MainWindow::showCrystal() {
+    if (tuner.on && !tuner.crystal.khz && stage != AskSpeed && stage != TrySpeed) {              // Nog een keer vragen
+        QEventLoop wait;
+        connect(&tuner, &Tuner::crystalKnown, &wait, &QEventLoop::quit);
+        QTimer::singleShot(1500, &wait, &QEventLoop::quit);
+        link.send("i");
+        wait.exec(QEventLoop::ExcludeUserInputEvents);
+    }
     const auto &c = tuner.crystal;
     QString text;
     if (!tuner.on) {
         text = tr("Verbind eerst met de tuner.");
     } else if (!c.khz) {
-        text = tr("De tuner geeft dit niet door. Zet eerst de nieuwste headless-firmware erop.");
+        text = tr("De tuner geeft hier geen antwoord op. Sluit een open menu op de tuner en probeer het opnieuw. Blijft dit zo, zet dan de nieuwste headless-firmware erop.");
     } else {
         text = tr("Gekozen kristal: %1 MHz").arg(QLocale().toString(c.khz / 1000., 'g', 5));
         if (c.adc >= 0) text += tr("\nMeting op D15 bij de start: %1 (van 0 tot 4095)").arg(c.adc);

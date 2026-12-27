@@ -97,7 +97,7 @@
  "Naam geven": "Rename",
  "Naam van deze tuner:": "Name of this tuner:",
  "Verbind eerst met de tuner.": "Connect to the tuner first.",
- "De tuner geeft dit niet door. Zet eerst de nieuwste headless-firmware erop.": "The tuner does not report this. Install the latest headless firmware first.",
+ "De tuner geeft hier geen antwoord op. Sluit een open menu op de tuner en probeer het opnieuw. Blijft dit zo, zet dan de nieuwste headless-firmware erop.": "The tuner does not answer this. Close any open menu on the tuner and try again. If that does not help, install the latest headless firmware.",
  "Gekozen kristal: %1 MHz": "Selected crystal: %1 MHz",
  "\nMeting op D15 bij de start: %1 (van 0 tot 4095)": "\nReading of D15 at start-up: %1 (from 0 to 4095)",
  "\n\nDit staat vast in de firmware; D15 telt niet mee.": "\n\nThis is fixed in the firmware; D15 is not used.",

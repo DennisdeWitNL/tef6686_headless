@@ -1,3 +1,4 @@
+#include <QLabel>
 #include <QPushButton>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -13,7 +14,7 @@
 struct FakeTuner {
     QTcpServer server;
     QTcpSocket *socket = nullptr;
-    int ignore = 0, asked = 0;
+    int ignore = 0, asked = 0, crystalIgnore = 0;
     bool in = false;
     FakeTuner() {
         server.listen(QHostAddress::LocalHost);
@@ -26,6 +27,7 @@ struct FakeTuner {
                     const QByteArray line = socket->readLine().trimmed();
                     if (!in) { in = true; socket->write("o1,0\n"); }
                     else if (line == "x") socket->write("OK\nT98000\n");
+                    else if (line == "i") { if (crystalIgnore-- <= 0) socket->write("i1234,9216,1\n"); }
                     else if (line.startsWith('k')) socket->write("k\n");
                     else if (line == "s1" && ++asked && ignore-- <= 0) socket->write("s1\n#S\n");
                 }
@@ -63,6 +65,18 @@ private slots:
         tuner.socket->write("#?\n");                         // Beschadigd: de app vraagt het scherm opnieuw
         QTRY_VERIFY_WITH_TIMEOUT(tuner.asked > before + ignore, 30000);
         QTRY_VERIFY(key->isVisible() && screen->isVisible());
+    }
+    void crystalAskedAgain() {                               // Een antwoord dat verloren gaat is geen oude firmware
+        FakeTuner tuner;
+        tuner.crystalIgnore = 2;
+        MainWindow window;
+        window.show();
+        window.connectNetwork("127.0.0.1", tuner.server.serverPort(), "x");
+        const auto known = [&] {
+            for (auto *label : window.findChildren<QLabel *>()) if (label->text().contains("D15")) return true;
+            return false;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(known(), 8000);
     }
     void wholeTexts() {                                      // Een gewiste tekst is niet te zien voordat de nieuwe er staat
         Screen screen;
