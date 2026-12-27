@@ -1,4 +1,7 @@
 #include <QCryptographicHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QtTest>
@@ -178,6 +181,15 @@ private slots:
         language.use("nl");
         QCOMPARE(Link::tr("Het wachtwoord klopt niet"), QString("Het wachtwoord klopt niet"));
         QCOMPARE(QLocale().toString(9.5), QString("9,5"));
+    }
+    void programmeTypes() {                                  // Het eigen display volgt de taal, met alle 32 types
+        QFile file(":/display-assets.json");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+        QCOMPARE(root["pty"].toArray().size(), 32);
+        QCOMPARE(root["ptyNl"].toArray().size(), 32);
+        QCOMPARE(root["pty"].toArray()[1].toString(), QString("News"));
+        QCOMPARE(root["ptyNl"].toArray()[1].toString(), QString("Nieuws"));
     }
     void rubbish() {
         Tuner t;

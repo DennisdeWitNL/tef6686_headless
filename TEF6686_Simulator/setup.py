@@ -16,10 +16,10 @@ LIBS = {"libgcrypt.20.dylib": "libgcrypt", "libgpg-error.0.dylib": "libgpg-error
 
 
 def download(url, sha, headers={}):
-    print("  downloaden:", url.split("/")[-1][:80], flush=True)
+    print("  downloading:", url.split("/")[-1][:80], flush=True)
     data = urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=120).read()
     if hashlib.sha256(data).hexdigest() != sha:
-        sys.exit("Checksum klopt niet, gestopt: " + url)
+        sys.exit("Wrong checksum, stopped: " + url)
     return tarfile.open(fileobj=io.BytesIO(data))
 
 
@@ -44,7 +44,7 @@ def qemu():
             member = next(m for m in tar.getmembers() if m.name.endswith("/lib/" + name))
             target.write_bytes(tar.extractfile(member).read())
         else:
-            sys.exit(f"{name} ontbreekt. Installeer die met: brew install {formula}")
+            sys.exit(f"{name} is missing. Install it with: brew install {formula}")
     subprocess.run([TOOLS / "qemu/bin/qemu-system-xtensa", "--version"], check=True, stdout=subprocess.DEVNULL,
                    env={**os.environ, "DYLD_LIBRARY_PATH": str(libs)})
 
@@ -52,7 +52,7 @@ def qemu():
 def firmware():
     firmware_dir = ROOT / "../Arduino/TEF6686_ESP32"
     if not (firmware_dir / "TEF6686_ESP32.ino").exists():
-        sys.exit("De firmware hoort in ../Arduino/TEF6686_ESP32 te staan.")
+        sys.exit("The firmware should be in ../Arduino/TEF6686_ESP32.")
     make(firmware_dir, ROOT / "public/display-assets.js")
     python = TOOLS / "venv/bin/python"
     if not (TOOLS / "venv/bin/pio").exists():
@@ -69,8 +69,8 @@ def firmware():
 
 if __name__ == "__main__":
     if platform.system() != "Darwin" or platform.machine() != "arm64":
-        sys.exit("Dit script is gemaakt voor een Mac met Apple-chip.")
+        sys.exit("This script is made for a Mac with an Apple chip.")
     TOOLS.mkdir(exist_ok=True)
     print("1/2 emulator"); qemu()
-    print("2/2 firmware bouwen (de eerste keer duurt dat enkele minuten)", flush=True); firmware()
-    print("Klaar. Start met: node server.mjs")
+    print("2/2 building the firmware (takes a few minutes the first time)", flush=True); firmware()
+    print("Done. Start with: node server.mjs")

@@ -32,11 +32,12 @@ def make(firmware: Path, target: Path):
             r, g, b = rgb >> 11, rgb >> 5 & 63, rgb & 31
             colors[name] = f"rgb({r * 255 // 31},{g * 255 // 63},{b * 255 // 31})"
 
-    # Programmatypes, Nederlands: tekst 228 is type 0
+    # Programmatypes, Engels en Nederlands: tekst 228 is type 0
     pty = re.findall(r'"([^"]*)", // (\d+)', read("language.h"))
-    start = next(i for i, (text, n) in enumerate(pty) if text == "Niet gedefinieerd" and n == "228")
-    types = [text for text, _ in pty[start:start + 32]]
-    data = {"fonts": {k: b64(array(read(f), n)) for k, (f, n) in fonts.items()}, "icons": icons, "colors": colors, "pty": types}
+    def types(first):
+        start = next(i for i, (text, n) in enumerate(pty) if text == first and n == "228")
+        return [text for text, _ in pty[start:start + 32]]
+    data = {"fonts": {k: b64(array(read(f), n)) for k, (f, n) in fonts.items()}, "icons": icons, "colors": colors, "pty": types("None"), "ptyNl": types("Niet gedefinieerd")}
     target.write_text("// Gemaakt door tools/make_assets.py uit de firmware (GPL-3.0), niet met de hand wijzigen\nconst ASSETS = "
                       + json.dumps(data, ensure_ascii=False) + ";\n", encoding="utf-8")
 

@@ -15,7 +15,7 @@ An FM/AM tuner made of a TEF668x and an ESP32, without a display, buttons or enc
 | [`TEF6686_Qt`](TEF6686_Qt/README.md) | TEF6686 Display: the screen and controls for macOS and Windows |
 | [`TEF6686_Simulator`](TEF6686_Simulator/README.md) | Runs the firmware on a Mac with a simulated tuner, for testing without hardware |
 
-**Contents:** [Read this first](#read-this-first) · [Wiring](#wiring) · [Flashing](#flashing-with-the-arduino-ide) · [First use](#first-use) · [Crystal and D15](#the-crystal-and-d15) · [Troubleshooting](#troubleshooting) · [Disclaimer](#disclaimer)
+**Contents:** [Read this first](#read-this-first) · [Wiring](#wiring) · [Flashing](#flashing-with-the-arduino-ide) · [First use](#first-use) · [Crystal and D15](#the-crystal-and-d15) · [Simulator](#the-simulator) · [Troubleshooting](#troubleshooting) · [Disclaimer](#disclaimer)
 
 ## Read this first
 
@@ -188,6 +188,47 @@ Without the program, use a serial monitor at 115200 baud with newline as the lin
 | `i412,4000,1` | D15 is open: 4 MHz was selected by chance |
 
 The reading ranges from 0 to 4095.
+
+## The simulator
+
+### What it is for
+The simulator lets you try everything on a Mac without an ESP32 or a tuner. It runs the real firmware in an emulated ESP32; only the TEF6686 is simulated, with made-up stations. Use it to:
+- get to know the tuner's screen, menus and controls before you build anything;
+- try TEF6686 Display or XDR-GTK without hardware;
+- test changes to the firmware or the program before flashing a real tuner.
+
+It has no sound, and signal levels and RDS errors are made up, so it says nothing about real reception. It also always uses 9.216 MHz, so you cannot use it to find out which crystal you have.
+
+### Requirements
+- A Mac with an Apple chip. It does not run on Windows or on Intel Macs.
+- Python 3.12 or newer and Node.js 20.11 or newer.
+- A few packages from [Homebrew](https://brew.sh):
+
+      brew install sdl2 pixman glib gettext
+
+### Starting it
+1. **Set it up once.** This downloads the emulator and build tools into the simulator's own folder and builds the firmware. It needs an internet connection and takes a few minutes the first time.
+
+       cd TEF6686_Simulator
+       python3 setup.py
+
+2. **Start it.** Leave the terminal window open; Ctrl+C stops the simulator.
+
+       node server.mjs
+
+3. **Wait** for `The firmware is running and connected.`, then connect in one or more of these ways:
+
+| Program | How to connect |
+|---|---|
+| TEF6686 Display (full screen, menus and buttons) | *Tuner → Connect over network*: address `localhost`, port `7373`, password `password` |
+| Web browser (main screen only) | Open http://localhost:8686 |
+| XDR-GTK | Connect over the network: host `localhost`, port `7373`, password `password` |
+
+The simulator only accepts connections from the same computer.
+
+Run `python3 setup.py` again after changing the firmware or the made-up stations. This also resets the simulated tuner's settings. If a port is already in use, choose others, for example `WEB_PORT=8687 XDR_PORT=7374 node server.mjs`.
+
+More details, including how to change the stations and run the tests, are in the [simulator's README](TEF6686_Simulator/README.md).
 
 ## Troubleshooting
 

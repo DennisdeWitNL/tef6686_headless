@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="nl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TEF6686 virtueel display</title>
+<title>TEF6686 virtual display</title>
 <style>
   :root { color-scheme: dark; --bg:#14171c; --panel:#1e232b; --line:#38404c; --text:#e8ebef; --dim:#a2acba; --accent:#ffe14a; }
   * { box-sizing: border-box; }
@@ -28,44 +28,44 @@
 <body>
 <main>
   <header>
-    <h1>TEF6686 virtueel display</h1>
+    <h1>TEF6686 virtual display</h1>
     <button id="sim">Simulator</button>
-    <button id="usb">Echte tuner via USB</button>
-    <button id="off" disabled>Verbreken</button>
-    <p id="status" role="status">Niet verbonden</p>
+    <button id="usb">Real tuner over USB</button>
+    <button id="off" disabled>Disconnect</button>
+    <p id="status" role="status">Not connected</p>
   </header>
-  <canvas id="lcd" role="img" aria-label="Display van de tuner"></canvas>
+  <canvas id="lcd" role="img" aria-label="Tuner display"></canvas>
   <fieldset id="controls" disabled>
     <div class="row">
-      <button data-seek="1">◀◀ Zoek</button>
-      <button data-step="-1" aria-label="Omlaag">◀</button>
-      <button data-step="1" aria-label="Omhoog">▶</button>
-      <label>Stap <select id="step"><option value="0">Automatisch</option><option value="1">10 / 1 kHz</option><option value="2">100 / 10 kHz</option><option value="3">1 MHz / 100 kHz</option><option value="4">10 / 1 MHz</option></select></label>
-      <button data-seek="2">Zoek ▶▶</button>
+      <button data-seek="1">◀◀ Seek</button>
+      <button data-step="-1" aria-label="Down">◀</button>
+      <button data-step="1" aria-label="Up">▶</button>
+      <label>Step <select id="step"><option value="0">Automatic</option><option value="1">10 / 1 kHz</option><option value="2">100 / 10 kHz</option><option value="3">1 MHz / 100 kHz</option><option value="4">10 / 1 MHz</option></select></label>
+      <button data-seek="2">Seek ▶▶</button>
       <form id="tune" class="row">
-        <label>Frequentie <input id="frequency" inputmode="decimal" placeholder="98,0"></label>
-        <select id="unit" aria-label="Eenheid"><option value="1000">MHz</option><option value="1">kHz</option></select>
-        <button>Stem af</button>
+        <label>Frequency <input id="frequency" inputmode="decimal" placeholder="98.0"></label>
+        <select id="unit" aria-label="Unit"><option value="1000">MHz</option><option value="1">kHz</option></select>
+        <button>Tune</button>
       </form>
     </div>
     <div class="row">
       <button data-band="0">FM</button><button data-band="1">AM</button>
       <button id="mono" aria-pressed="false">Mono</button>
-      <button id="ims" aria-pressed="false" title="Onderdrukt storing door reflecties">iMS</button>
-      <button id="eq" aria-pressed="false" title="Kanaalequalizer">EQ</button>
-      <button id="mute" aria-pressed="false">Dempen</button>
+      <button id="ims" aria-pressed="false" title="Suppresses interference from reflections">iMS</button>
+      <button id="eq" aria-pressed="false" title="Channel equalizer">EQ</button>
+      <button id="mute" aria-pressed="false">Mute</button>
       <label>Volume <input id="volume" type="range" min="1" max="100" value="40"></label>
-      <label>Bandbreedte <select id="bandwidth"></select></label>
+      <label>Bandwidth <select id="bandwidth"></select></label>
     </div>
     <div class="row">
-      <label>Modulatie <select id="modulation"></select></label>
-      <select id="range" aria-label="Bereik van de scan"><option value="87500-108000">FM-band: 87,5 – 108 MHz</option><option value="65000-74000">Oost-Europese FM: 65 – 74 MHz</option><option value="46000-87500">Onder FM: 46 – 87,5 MHz</option><option value="108000-210000">Boven FM: 108 – 210 MHz</option><option value="46000-327000">Alles: 46 – 327 MHz</option></select>
+      <label>Modulation <select id="modulation"></select></label>
+      <select id="range" aria-label="Scan range"><option value="87500-108000">FM band: 87.5 – 108 MHz</option><option value="65000-74000">Eastern European FM: 65 – 74 MHz</option><option value="46000-87500">Below FM: 46 – 87.5 MHz</option><option value="108000-210000">Above FM: 108 – 210 MHz</option><option value="46000-327000">Everything: 46 – 327 MHz</option></select>
       <button id="scan">Scan</button>
-      <span id="scaninfo">Klik daarna in de grafiek om af te stemmen.</span>
+      <span id="scaninfo">Then click in the graph to tune.</span>
     </div>
-    <canvas id="plot" role="img" aria-label="Signaalsterkte over de FM-band"></canvas>
+    <canvas id="plot" role="img" aria-label="Signal strength across the FM band"></canvas>
   </fieldset>
-  <details><summary>Ruwe gegevens van de tuner</summary><pre id="log"></pre></details>
+  <details><summary>Raw data from the tuner</summary><pre id="log"></pre></details>
 </main>
 <script src="display-assets.js"></script>
 <script>
@@ -75,10 +75,10 @@ const $ = id => document.getElementById(id);
 const BANDWIDTHS = [0, 56, 64, 72, 84, 97, 114, 133, 151, 168, 184, 200, 217, 236, 254, 287, 311, 48, 42, 36, 32, 28];
 const FILTERS = {
   fm: BANDWIDTHS.map((b, i) => [i, b]),
-  am: [[5, '1,8'], [6, '2'], [7, '2,4'], [1, '3'], [8, '3,5'], [2, '4'], [9, '4,7'], [10, '5,1'], [3, '6'], [11, '7'], [4, '8'], [12, '10'], [13, '12'], [14, '17']],
+  am: [[5, '1.8'], [6, '2'], [7, '2.4'], [1, '3'], [8, '3.5'], [2, '4'], [9, '4.7'], [10, '5.1'], [3, '6'], [11, '7'], [4, '8'], [12, '10'], [13, '12'], [14, '17']],
   wide: [[1, '3'], [2, '4'], [3, '6'], [4, '8']],           // SAM en NFM
-  ssb: [[1, '1,5'], [2, '2,1'], [3, '2,7'], [4, '4']],
-  cw: [[1, '0,2'], [2, '1,5'], [3, '2,1'], [4, '2,7']],     // Ook RTTY en PSK31
+  ssb: [[1, '1.5'], [2, '2.1'], [3, '2.7'], [4, '4']],
+  cw: [[1, '0.2'], [2, '1.5'], [3, '2.1'], [4, '2.7']],     // Ook RTTY en PSK31
 };
 // Zoals DEMOD_... in de firmware
 const AM = 0, NFM = 3, WFM = 7, PSK = 8, MODES = ['AM', 'USB', 'LSB', 'NFM', 'CW', 'RTTY', 'SAM', 'FM', 'PSK31'];
@@ -110,7 +110,7 @@ function frequencyText() {
 function updateModes() {
   const known = s.mode !== null, menu = $('modulation'), m = s.mode;
   menu.disabled = !known;
-  menu.title = !known ? 'Zet eerst de nieuwste headless-firmware op de tuner' : s.khz > 33000 && s.khz < 108000 ? 'Onder 108 MHz kan de tuner alleen FM; de rest kan op AM en vanaf 108 MHz' : '';
+  menu.title = !known ? 'Install the latest headless firmware on the tuner first' : s.khz > 33000 && s.khz < 108000 ? 'Below 108 MHz the tuner can only do FM; the others work on AM and from 108 MHz' : '';
   if (known) {
     for (const o of menu.options) o.disabled = !offers(+o.value);
     if (document.activeElement !== menu) menu.value = m;
@@ -118,7 +118,7 @@ function updateModes() {
   const kind = isFM() || !known ? 'fm' : m === AM ? 'am' : m === 6 || m === NFM ? 'wide' : m === 1 || m === 2 ? 'ssb' : 'cw';
   if (kind !== filterKind) {
     filterKind = kind;
-    $('bandwidth').replaceChildren(...FILTERS[kind].map(([i, b]) => new Option(b ? b + ' kHz' : 'Automatisch', BANDWIDTHS[i] * 1000)));
+    $('bandwidth').replaceChildren(...FILTERS[kind].map(([i, b]) => new Option(b ? b + ' kHz' : 'Automatic', BANDWIDTHS[i] * 1000)));
   }
   if (s.more && document.activeElement !== $('bandwidth')) $('bandwidth').value = BANDWIDTHS[s.more.bwSet] * 1000;
 }
@@ -165,19 +165,19 @@ function receive(line) {
     if (!s.khz || isAM() !== +m[1] < 33000) $('unit').value = +m[1] < 33000 ? 1 : 1000;   // De eenheid volgt de band
     s.khz = +m[1];
   } else if ((m = /^t(\d+)$/.exec(line))) { s.khz = Math.floor(m[1] / 100); s.fine = m[1] % 100; }
-  else if (line === 'm-1') status('Deze modulatie kan niet op deze frequentie');
+  else if (line === 'm-1') status('This modulation is not possible on this frequency');
   else if ((m = /^P([0-9A-F]{4})(\?*)$/.exec(line))) { s.pi = m[1]; s.sure = !m[2]; }
   else if ((m = /^R([0-9A-F]{14})$/.exec(line))) rdsGroup(m[1]);
   else if ((m = /^U(.*)/.exec(line))) {
     s.scan = [...m[1].matchAll(/(\d+) = (-?\d+)/g)].map(p => [+p[1], +p[2]]);
-    $('scaninfo').textContent = `${s.scan.length} punten gemeten. Klik in de grafiek om af te stemmen.`;
+    $('scaninfo').textContent = `${s.scan.length} points measured. Click in the graph to tune.`;
     $('scan').disabled = false;
     drawPlot();
   } else if ((m = /^B([01])$/.exec(line))) { s.mono = m[1] === '1'; $('mono').setAttribute('aria-pressed', s.mono); }
   else if ((m = /^Y(\d+)$/.exec(line))) { s.mute = m[1] === '0'; $('mute').setAttribute('aria-pressed', s.mute); }
   else if (line === 'OK' && !s.on) {
     s.on = true;
-    status(link.name + ': verbonden');
+    status(link.name + ': connected');
     $('controls').disabled = false;
     send('d1', 'Y' + $('volume').value);   // Ook de gegevens voor het display; volume gelijk aan de schuif
   } else if (line.startsWith('ERROR:')) status(link.name + ': ' + line);
@@ -193,19 +193,19 @@ const logLines = [];
 // ---- Verbindingen ----
 let link = null, knock = 0;
 const status = text => $('status').textContent = text;
-const send = (...lines) => link?.write(lines.join('\n') + '\n').catch(e => status('Verzenden mislukt: ' + e.message));
+const send = (...lines) => link?.write(lines.join('\n') + '\n').catch(e => status('Sending failed: ' + e.message));
 
 function begin(newLink) {
   link = newLink;
   reset();
-  status(link.name + ': wachten op antwoord…');
+  status(link.name + ': waiting for an answer…');
   $('sim').disabled = $('usb').disabled = true;
   $('off').disabled = false;
   const ask = () => { if (!s.on) send('x'); };   // De ESP32 start vaak opnieuw als de poort opengaat: blijf vragen
   ask();
   knock = setInterval(ask, 1000);
 }
-async function end(text = 'Niet verbonden') {
+async function end(text = 'Not connected') {
   const old = link;
   link = null;
   clearInterval(knock);
@@ -225,18 +225,18 @@ function openSimulator() {
     close: async () => events.close(),
   };
   events.onmessage = e => receive(e.data);
-  events.onerror = () => { if (link === me) end('De simulator is niet bereikbaar. Start hem met: node server.mjs'); };
+  events.onerror = () => { if (link === me) end('The simulator cannot be reached. Start it with: node server.mjs'); };
   begin(me);
 }
 
 async function openUsb() {
-  if (!navigator.serial) return status('Deze browser kan niet bij de USB-poort. Gebruik Chrome of Edge.');
+  if (!navigator.serial) return status('This browser cannot access the USB port. Use Chrome or Edge.');
   let port;
   try {
     port = await navigator.serial.requestPort();
     await port.open({ baudRate: 115200 });
   } catch (e) {
-    return status(e.name === 'NotFoundError' ? 'Geen poort gekozen' : 'Poort openen lukt niet (nog in gebruik door XDR-GTK?): ' + e.message);
+    return status(e.name === 'NotFoundError' ? 'No port chosen' : 'Cannot open the port (still in use by XDR-GTK?): ' + e.message);
   }
   const reader = port.readable.getReader(), writer = port.writable.getWriter(), encoder = new TextEncoder();
   let done;
@@ -265,7 +265,7 @@ async function openUsb() {
       }
     } catch (e) { problem = e.message; }
     reader.releaseLock();
-    if (link === me) setTimeout(() => end('USB-verbinding weg ' + problem));
+    if (link === me) setTimeout(() => end('USB connection lost ' + problem));
   })();
 }
 $('sim').onclick = openSimulator;
@@ -298,7 +298,7 @@ $('tune').onsubmit = e => {
   e.preventDefault();
   const value = parseFloat($('frequency').value.replace(',', '.'));
   const khz = value * $('unit').value;
-  if (!(khz >= 5 && khz <= 32766 || khz >= 46000 && khz <= 327100)) return status('De tuner kan 5 t/m 32766 kHz (AM) en 46 t/m 327,1 MHz (FM)');
+  if (!(khz >= 5 && khz <= 32766 || khz >= 46000 && khz <= 327100)) return status('The tuner covers 5 to 32766 kHz (AM) and 46 to 327.1 MHz (FM)');
   tuneFine(khz * 100);
 };
 $('mono').onclick = () => send(s.mono ? 'B0' : 'B1');
@@ -311,7 +311,7 @@ $('bandwidth').onchange = () => { send('W' + $('bandwidth').value); $('bandwidth
 $('modulation').onchange = () => { send('m' + $('modulation').value); $('modulation').blur(); };
 $('scan').onclick = () => {
   $('scan').disabled = true;
-  $('scaninfo').textContent = 'Bezig met scannen…';
+  $('scaninfo').textContent = 'Scanning…';
   const [from, to] = $('range').value.split('-');
   send('Sa' + from, 'Sb' + to, 'Sc100', 'Sw0', 'S');
 };
@@ -436,7 +436,7 @@ function drawScreen() {
   for (const [x, y, w, h] of [[0, 0, 320, 1], [0, 239, 320, 1], [0, 0, 1, 240], [319, 0, 1, 240], [0, 30, 320, 1], [0, 100, 320, 1], [0, 160, 195, 1], [0, 180, 320, 1], [0, 217, 320, 1],
     [30, 0, 1, 30], [66, 0, 1, 30], [105, 0, 1, 30], [162, 0, 1, 30], [248, 0, 1, 30], [195, 100, 1, 80], [195, 144, 125, 1], [210, 180, 1, 37], [257, 144, 1, 36]]) fill(x, y, w, h, B);
   if (!s.on) {
-    print(link ? 'Verbinden...' : 'Geen verbinding', 160, 56, '28', C.SecondaryColor, 'center');
+    print(link ? 'Connecting...' : 'Not connected', 160, 56, '28', C.SecondaryColor, 'center');
     return;
   }
 
@@ -566,7 +566,7 @@ function context(canvas, width, height) {
 function drawPlot() {
   const g = context($('plot'), $('plot').clientWidth, 170), w = $('plot').clientWidth;
   g.font = '12px system-ui'; g.fillStyle = '#a2acba';
-  if (!s.scan.length) { g.fillText('Nog geen scan', 10, 20); return; }
+  if (!s.scan.length) { g.fillText('No scan yet', 10, 20); return; }
   const first = s.scan[0][0], end = s.scan.at(-1)[0], top = Math.max(70, ...s.scan.map(p => p[1]));
   const x = f => (f - first) / (end - first) * w, y = v => 145 - v / top * 130;
   g.strokeStyle = '#2a3039'; g.textAlign = 'center';

@@ -18,7 +18,7 @@ const XDR_PORT = Number(process.env.XDR_PORT || 7373);
 const PASSWORD = process.env.XDR_PASSWORD || 'password';
 
 if (!existsSync(FLASH)) {
-  console.error('Nog niet gebouwd. Voer eerst uit: python3 setup.py');
+  console.error('Not built yet. First run: python3 setup.py');
   process.exit(1);
 }
 
@@ -52,15 +52,15 @@ qemu.stdout.on('data', chunk => {
     if (!connected && line.trim() === 'OK') {
       connected = true;
       toFirmware('d1');       // Ook de gegevens voor het virtuele display
-      console.log('De firmware draait en is verbonden.');
+      console.log('The firmware is running and connected.');
     }
     if (line.startsWith('ERROR:')) console.error('Firmware:', line);
     if (connected) for (const send of clients) send(line);
   }
 });
 qemu.stdin.on('error', () => {});
-qemu.on('error', error => { console.error('Emulator start niet:', error.message); process.exit(1); });
-qemu.on('exit', code => { console.error('Emulator gestopt', code ?? ''); process.exit(code ?? 0); });
+qemu.on('error', error => { console.error('The emulator does not start:', error.message); process.exit(1); });
+qemu.on('exit', code => { console.error('Emulator stopped', code ?? ''); process.exit(code ?? 0); });
 const knock = setInterval(() => connected ? clearInterval(knock) : toFirmware('x'), 1000);
 
 // Alleen echte commando's. X (verbreken) stopt hier: anders verliest de andere client zijn verbinding ook.
@@ -89,7 +89,7 @@ const web = http.createServer((req, res) => {
     res.end(readFileSync(path.join(ROOT, 'public/display-assets.js')));
   } else if (req.method === 'GET' && req.url === '/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
-    res.write(': hallo\n\n');
+    res.write(': hello\n\n');
     const send = line => { if (line && !isScreen(line)) res.write(`data: ${line.replace(/\r/g, '')}\n\n`); };
     clients.add(send);
     req.on('close', () => clients.delete(send));
@@ -123,20 +123,20 @@ const xdr = net.createServer(socket => {
         allowed = true;
         send('o1,0');
         clients.add(send);
-        console.log('XDR-GTK verbonden.');
+        console.log('XDR-GTK connected.');
       } else { send('a0'); return socket.end(); }
     }
   });
   socket.on('error', () => {});
-  socket.on('close', () => { clients.delete(send); if (mirrors.delete(send) && !mirrors.size) toFirmware('s0'); if (allowed) console.log('XDR-GTK weg.'); });
+  socket.on('close', () => { clients.delete(send); if (mirrors.delete(send) && !mirrors.size) toFirmware('s0'); if (allowed) console.log('XDR-GTK disconnected.'); });
 });
 
 function listen(server, port, text) {
-  server.on('error', error => { console.error(`Poort ${port}: ${error.message}`); stop(1); });
+  server.on('error', error => { console.error(`Port ${port}: ${error.message}`); stop(1); });
   server.listen(port, HOST, () => console.log(text));
 }
 function stop(code = 0) { qemu.kill(); process.exit(code); }
 process.on('SIGINT', () => stop());
 process.on('SIGTERM', () => stop());
-listen(web, WEB_PORT, `Virtueel display: http://localhost:${WEB_PORT}`);
-listen(xdr, XDR_PORT, `XDR-GTK:          localhost, poort ${XDR_PORT}, wachtwoord "${PASSWORD}"`);
+listen(web, WEB_PORT, `Virtual display: http://localhost:${WEB_PORT}`);
+listen(xdr, XDR_PORT, `XDR-GTK:          localhost, port ${XDR_PORT}, password "${PASSWORD}"`);

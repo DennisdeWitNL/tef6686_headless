@@ -4,6 +4,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QPainter>
 #include <QPainterPath>
 #include <QRegularExpression>
@@ -60,7 +61,8 @@ void Display::load() {
         const auto m = rgb.match(it.value().toString());
         colors.insert(it.key(), QColor(m.captured(1).toInt(), m.captured(2).toInt(), m.captured(3).toInt()));
     }
-    for (const auto &type : root["pty"].toArray()) types << type.toString();
+    const bool dutch = QLocale().language() == QLocale::Dutch;       // Zoals Language::use() hem zet
+    for (const auto &type : root[dutch ? "ptyNl" : "pty"].toArray()) types << type.toString();
 }
 
 // Vergroot een masker met een vloeiende rand: tussen de pixels wordt een kromme getrokken (Catmull-Rom) en de overgang
