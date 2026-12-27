@@ -17,14 +17,33 @@ static int keyOf(int key) {
     return 0;
 }
 
-Screen::Screen(QWidget *parent) : QWidget(parent), picture(W, H, QImage::Format_RGB16) {
+Screen::Screen(QWidget *parent) : QWidget(parent), picture(W, H, QImage::Format_RGB16), ready(W, H, QImage::Format_RGB16) {
     setMinimumSize(W, H);
     setFocusPolicy(Qt::StrongFocus);
     setAccessibleName(tr("Scherm van de tuner"));
     rebuild.setSingleShot(true);
     rebuild.setInterval(300);
     connect(&rebuild, &QTimer::timeout, this, qOverload<>(&QWidget::update));
+    pending.setSingleShot(true);
+    pending.setInterval(300);
+    connect(&pending, &QTimer::timeout, this, &Screen::publish);
     clear();
+}
+
+void Screen::publish() {
+    pending.stop();
+    for (int y = 0; y < H; y++) {
+        if (!dirty[y]) continue;
+        std::copy_n(picture.constScanLine(y), W * 2, ready.scanLine(y));
+        stale[y] = true;
+        dirty[y] = false;
+    }
+    update();
+}
+
+void Screen::finished() {
+    marks = true;
+    publish();
 }
 
 void Screen::clear() {
@@ -34,10 +53,17 @@ void Screen::clear() {
     std::fill(std::begin(table), std::end(table), quint16(0));
     light = 255;
     inverted = false;
-    update();
+    publish();
 }
 
 bool Screen::receive(const QByteArray &line) {
+    const bool good = draw(line);
+    if (!marks) publish();                                   // Oudere firmware: meteen
+    else if (!pending.isActive()) pending.start();
+    return good;
+}
+
+bool Screen::draw(const QByteArray &line) {
     QByteArray data;
     data.reserve(line.size());
     for (qsizetype i = 1; i < line.size(); i++) {            // Na de #
@@ -47,7 +73,6 @@ bool Screen::receive(const QByteArray &line) {
     const auto *p = reinterpret_cast<const uchar *>(data.constData()), *const end = p + data.size();
     const auto two = [&p] { p += 2; return p[-2] << 8 | p[-1]; };
     const auto enter = [this](int color) { table[(color * 0x9E37 & 0xFFFF) >> 8] = quint16(color); };
-    update();
     while (p < end) {
         const uchar order = *p++;
         const auto left = end - p;
@@ -134,7 +159,7 @@ bool Screen::receive(const QByteArray &line) {
 void Screen::smooth(int zoom) {
     if (big.width() != W * zoom) {
         big = QImage(W * zoom, H * zoom, QImage::Format_RGB32);
-        std::fill(std::begin(dirty), std::end(dirty), true);
+        std::fill(std::begin(stale), std::end(stale), true);
     }
     // Gewichten van de drie dichtstbijzijnde punten (kwadratische B-spline)
     float weight[8][3];
@@ -151,7 +176,7 @@ void Screen::smooth(int zoom) {
         auto *row = rows[y % 3];
         if (loaded[y % 3] != y) {
             loaded[y % 3] = y;
-            const auto *from = reinterpret_cast<const quint16 *>(picture.constScanLine(y));
+            const auto *from = reinterpret_cast<const quint16 *>(ready.constScanLine(y));
             for (int x = -1; x <= W; x++) {
                 const int c = from[std::clamp(x, 0, W - 1)];
                 row[x + 1][0] = (c >> 11) * 255.f / 31;
@@ -162,7 +187,7 @@ void Screen::smooth(int zoom) {
         return row;
     };
     for (int y = 0; y < H; y++) {
-        if (!dirty[y] && !(y && dirty[y - 1]) && !(y < H - 1 && dirty[y + 1])) continue;
+        if (!stale[y] && !(y && stale[y - 1]) && !(y < H - 1 && stale[y + 1])) continue;
         const float (*near[3])[3] = {load(y - 1), load(y), load(y + 1)};
         QRgb *out[8];
         for (int i = 0; i < zoom; i++) out[i] = reinterpret_cast<QRgb *>(big.scanLine(y * zoom + i));
@@ -193,7 +218,7 @@ void Screen::smooth(int zoom) {
             }
         }
     }
-    std::fill(std::begin(dirty), std::end(dirty), false);
+    std::fill(std::begin(stale), std::end(stale), false);
 }
 
 QRectF Screen::area() const {
@@ -217,6 +242,8 @@ void Screen::paintEvent(QPaintEvent *) {
 
 void Screen::hideEvent(QHideEvent *event) {                 // De volgende tuner begint niet met het beeld van deze
     rebuild.stop();
+    pending.stop();
+    marks = false;
     big = {};
     QWidget::hideEvent(event);
 }

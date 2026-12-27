@@ -88,7 +88,7 @@ MainWindow::MainWindow() {
     connect(display, &Display::wheelStep, this, &MainWindow::step);
     connect(plot, &ScanPlot::tune, this, &MainWindow::tune);
     connect(&link, &Link::line, this, [this](const QByteArray &line) {
-        if (line.startsWith('#') || line == "k" || line == "sb" || line == "sk" || line == "s1" || line == "s0") return screenLine(line);
+        if (line.startsWith('#') || line == "k" || line == "e" || line == "sb" || line == "sk" || line == "s1" || line == "s0") return screenLine(line);
         if (log->isVisible() && !line.isEmpty()) log->appendPlainText(QString::fromLatin1(line.left(200)));
         tuner.receive(line);
     });
@@ -298,6 +298,8 @@ void MainWindow::screenLine(const QByteArray &line) {
             link.send("s1");
             screenWait.start(4000);
         }
+    } else if (line == "e") {
+        if (stage == Mirroring) screen->finished();
     } else if (line == "sb" && stage == AskSpeed) {
         stage = TrySpeed;
         screen->setProperty("slow", true);

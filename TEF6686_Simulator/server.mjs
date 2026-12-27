@@ -72,7 +72,7 @@ function fromClient(line) {
 }
 
 // Het scherm van de firmware (#) en de antwoorden daarbij: alleen voor wie erom vraagt, met s1
-const isScreen = line => /^(#|k\s*$|s[01bk]\s*$)/.test(line);
+const isScreen = line => /^(#|[ke]\s*$|s[01bk]\s*$)/.test(line);
 const mirrors = new Set();
 
 // ---- Webpagina: Server-Sent Events heen, POST terug ----

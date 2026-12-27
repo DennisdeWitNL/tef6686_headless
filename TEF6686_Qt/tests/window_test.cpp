@@ -64,6 +64,25 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(tuner.asked > before + ignore, 30000);
         QTRY_VERIFY(key->isVisible() && screen->isVisible());
     }
+    void wholeTexts() {                                      // Een gewiste tekst is niet te zien voordat de nieuwe er staat
+        Screen screen;
+        screen.resize(320, 240);
+        screen.show();
+        QTest::qWait(400);                                   // Voorbij het opnieuw opbouwen
+        const auto shows = [&] { return screen.grab().toImage().pixelColor(20, 20); };
+        // Een vlak van 50 x 50 linksboven, in wit (de kleur staat op plaats 61 van de tabel) en in zwart
+        const QByteArray white = '#' + QByteArray::fromHex("43ffff" "46000000003232" "61"), wipe = '#' + QByteArray::fromHex("46000000003232" "00");
+        QVERIFY(screen.receive(white));
+        QCOMPARE(shows(), QColor(Qt::white));                // Oudere firmware, zonder e: meteen
+        screen.finished();
+        QVERIFY(screen.receive(wipe));
+        QCOMPARE(shows(), QColor(Qt::white));
+        QVERIFY(screen.receive(white));
+        screen.finished();
+        QVERIFY(screen.receive(wipe));                       // In dezelfde leesronde al weer verder
+        QCOMPARE(shows(), QColor(Qt::white));
+        QTRY_COMPARE_WITH_TIMEOUT(shows(), QColor(Qt::black), 1000);                             // Geen e meer: niet blijven hangen
+    }
     void keysFit_data() {
         QTest::addColumn<QString>("code");
         QTest::newRow("Engels") << "en";

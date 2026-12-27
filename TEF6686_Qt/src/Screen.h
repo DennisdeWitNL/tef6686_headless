@@ -12,6 +12,7 @@ public:
     explicit Screen(QWidget *parent = nullptr);
     void clear();
     bool receive(const QByteArray &line);    // False als de regel niet klopt
+    void finished();                         // De tuner is klaar met een ronde tekenen (e): nu mag het te zien zijn
     const QImage &image() const { return picture; }
     int brightness() const { return light; }
     void hold(int key, bool down);           // Een toets van de tuner
@@ -40,9 +41,14 @@ private:
     void smooth(int zoom);                   // Werkt big bij voor de rijen die veranderd zijn
     void touch(const QPointF &at, bool must);
 
-    QImage picture, big;
+    bool draw(const QByteArray &line);
+    void publish();                          // Wat er getekend is mag te zien zijn
+
+    QImage picture, ready, big;              // Wat binnenkomt, het laatste beeld dat af is, en dat vergroot
+    QTimer pending;                          // Loopt zolang de tuner bezig is: tekst die verandert wist ze eerst
+    bool marks = false;                      // Deze firmware meldt met e dat ze klaar is
     QTimer rebuild;                          // Loopt als de tuner het scherm opnieuw opbouwt: zolang blijft het vorige beeld staan
-    bool dirty[240];
+    bool dirty[240], stale[240];             // Rijen die nog naar ready moeten, en van ready naar big
     quint16 table[256];
     int light = 255, keys = 0, wheel = 0;
     bool inverted = false, touching = false;

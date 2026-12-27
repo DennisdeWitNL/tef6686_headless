@@ -15,6 +15,7 @@
 //   M x:2 y w:2 n c c ...  the row that is there moves n pixels to the left, and n pixels come in at the end
 //   L n                    brightness, 0 - 255
 //   N n                    colours inverted
+// A line with only e: all that was drawn so far belongs together, the client can show it. A text that changes is wiped first
 // Lines to the tuner: s1 and s0 start and stop, sb asks for 921600 baud (answers sb, then sk at that speed after a k),
 //   k<keys>                keys that are down: 1 BAND, 2 MODE, 4 BW, 8 the knob. Again at least every 2 s, as a sign of life (answers k)
 //   r<n>                   turn the knob n clicks, above 0 is up
@@ -48,9 +49,15 @@ static const int FIXED = 9;
 struct Row { uint32_t sum, head[3], tail; };        // Checksums: all pixels, without the first 1, 2 and 3, and the last FIXED
 static Row rows[240];
 
+// Pixels and short lines next to each other, as in the letters of a text: they go out as one row
+static const int RUN = 64;
+static uint16_t run[RUN];
+static int runX = 0, runY = 0, runW = 0;
+static bool shown = true;                            // Nothing was sent since the last e
+
 static uint8_t RemotePlace(uint16_t color) { return (uint16_t)(color * 0x9E37) >> 8; }
 
-static void Flush() {
+static void SendOrders() {
   if (!used || lineOpen) return;
   static uint8_t line[256];
   size_t n = 0;
@@ -70,11 +77,27 @@ static void Flush() {
   }
   line[n++] = '\n';
   used = 0;
+  shown = false;
   RemoteSend(line, n);
 }
 
+static void EndRun();
+
+static void Flush() {
+  EndRun();
+  SendOrders();
+}
+
+static void Shown() {
+  Flush();
+  if (shown || used || lineOpen) return;
+  RemoteSend((const uint8_t *)"e\n", 2);
+  shown = true;
+}
+
 static bool Room(size_t n) {
-  if (used + n > sizeof(out)) Flush();
+  EndRun();                                          // What was drawn first goes first
+  if (used + n > sizeof(out)) SendOrders();
   if (used + n <= sizeof(out)) return true;
   lost = true;                                       // Halfway a line of the protocol: draw it all again later
   return false;
@@ -98,15 +121,78 @@ static void Touched(int y, int h) { for (int i = y; i < y + h; i++) rowW[i] = 0;
 bool RemoteActive() { return active; }
 void RemoteLine(bool open) { lineOpen = open; }
 
-void RemotePixel(int x, int y, uint16_t color) {
-  if (!active || !Room(8)) return;
-  const uint8_t c = Color(color);
-  Put('P'); Put2(x); Put(y); Put(c);
+// The pixels of an I
+static void Encode(int w, const uint16_t *data, const uint16_t *above, bool swapped) {
+  size_t literal = 0;                                // Place of the open 80-bf
+  int literals = 0;
+  for (int i = 0; i < w;) {
+    int same = 1, copy = 0;
+    while (i + same < w && same < 64 && data[i + same] == data[i]) same++;
+    if (above) while (i + copy < w && copy < 64 && data[i + copy] == above[i + copy]) copy++;
+    if (copy >= 2 && copy >= same) {
+      Put(0x40 + copy - 1);
+      i += copy;
+      literals = 0;
+      continue;
+    }
+    const uint16_t color = swapped ? __builtin_bswap16(data[i]) : data[i];
+    const uint8_t place = RemotePlace(color);
+    if (table[place] != color) {
+      Put(0xC0);
+      Put2(color);
+      table[place] = color;
+      i++;
+      literals = 0;
+    } else if (same >= 3) {
+      Put(same - 1);
+      Put(place);
+      i += same;
+      literals = 0;
+    } else {
+      if (!literals || literals == 64) {
+        literal = used;
+        literals = 0;
+        Put(0);
+      }
+      Put(place);
+      out[literal] = 0x80 + literals++;
+      i++;
+    }
+  }
+}
+
+static void EndRun() {
+  const int w = runW;
+  if (!w) return;
+  runW = 0;                                          // First: Room() comes back here
+  bool same = true;
+  for (int i = 1; i < w && same; i++) same = run[i] == run[0];
+  if (!Room(same ? 11 : 6 + 3 * w + 2)) return;
+  if (same) {
+    const uint8_t c = Color(run[0]);
+    if (w == 1) { Put('P'); Put2(runX); Put(runY); Put(c); }
+    else { Put('F'); Put2(runX); Put(runY); Put2(w); Put(1); Put(c); }
+  } else {
+    Put('I'); Put2(runX); Put(runY); Put2(w);
+    Encode(w, run, nullptr, false);
+  }
+}
+
+static void AddRun(int x, int y, int w, uint16_t color) {
+  if (runW && (y != runY || x != runX + runW || runW + w > RUN)) EndRun();
+  if (!runW) { runX = x; runY = y; }
+  while (w--) run[runW++] = color;
   Touched(y, 1);
 }
 
+void RemotePixel(int x, int y, uint16_t color) {
+  if (active) AddRun(x, y, 1, color);
+}
+
 void RemoteFill(int x, int y, int w, int h, uint16_t color) {
-  if (!active || !Room(11)) return;
+  if (!active) return;
+  if (h == 1 && w <= RUN) return AddRun(x, y, w, color);
+  if (!Room(11)) return;
   const uint8_t c = Color(color);
   Put('F'); Put2(x); Put(y); Put2(w); Put(h); Put(c);
   Touched(y, h);
@@ -164,42 +250,7 @@ void RemoteRow(int x, int y, int w, const uint16_t *data, const uint16_t *above,
     if (!Room(6 + 3 * w + 2)) { rowW[y] = 0; return; }
   }
   Put('I'); Put2(x); Put(y); Put2(w);
-  size_t literal = 0;                                // Place of the open 80-bf
-  int literals = 0;
-  for (int i = 0; i < w;) {
-    int same = 1, copy = 0;
-    while (i + same < w && same < 64 && data[i + same] == data[i]) same++;
-    if (above) while (i + copy < w && copy < 64 && data[i + copy] == above[i + copy]) copy++;
-    if (copy >= 2 && copy >= same) {
-      Put(0x40 + copy - 1);
-      i += copy;
-      literals = 0;
-      continue;
-    }
-    const uint16_t color = swapped ? __builtin_bswap16(data[i]) : data[i];
-    const uint8_t place = RemotePlace(color);
-    if (table[place] != color) {
-      Put(0xC0);
-      Put2(color);
-      table[place] = color;
-      i++;
-      literals = 0;
-    } else if (same >= 3) {
-      Put(same - 1);
-      Put(place);
-      i += same;
-      literals = 0;
-    } else {
-      if (!literals || literals == 64) {
-        literal = used;
-        literals = 0;
-        Put(0);
-      }
-      Put(place);
-      out[literal] = 0x80 + literals++;
-      i++;
-    }
-  }
+  Encode(w, data, above, swapped);
 }
 
 void RemoteInvert(bool on) {
@@ -264,6 +315,7 @@ void RemoteEnd() {
   if (active) Leave();
   active = wanted = lost = false;
   used = 0;
+  runW = 0;
   baudAt = 0;
 }
 
@@ -357,7 +409,7 @@ static bool MainLoop() {                             // Not from the tasks that 
 void RemoteDelay(uint32_t ms) {
   if (!MainLoop() || !(XDRGTKUSB || XDRGTKTCP)) return delay(ms);
   const uint32_t start = millis();
-  Flush();
+  Shown();                                           // A pause is there to look at something
   do {
     Pump();
     const uint32_t gone = millis() - start;
@@ -399,6 +451,7 @@ void RemoteTick() {
     memset(table, 0, sizeof(table));
     memset(rowW, 0, sizeof(rowW));
     used = 0;
+    runW = 0;
     active = true;
     Put('S');
     Put('N'); Put(inverted);
@@ -409,6 +462,6 @@ void RemoteTick() {
   } else if (!active && !screenmute) {
     MuteScreen(1);                                   // Nobody looks
   }
-  Flush();
+  Shown();
 }
 #endif
