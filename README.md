@@ -12,8 +12,8 @@ An FM/AM tuner made of a TEF668x and an ESP32, without a display, buttons or enc
 |---|---|
 | [`Arduino/TEF6686_ESP32`](Arduino/TEF6686_ESP32/README.md) | The ESP32 firmware, with a list of all serial commands |
 | `Arduino/libraries` | The libraries it needs, already configured, for the Arduino IDE |
-| [`TEF6686_Qt`](TEF6686_Qt/README.md) | TEF6686 Display: the screen and controls for macOS and Windows (README in Dutch) |
-| [`TEF6686_Simulator`](TEF6686_Simulator/README.md) | Runs the firmware on a Mac with a simulated tuner, for testing without hardware (README in Dutch) |
+| [`TEF6686_Qt`](TEF6686_Qt/README.md) | TEF6686 Display: the screen and controls for macOS and Windows |
+| [`TEF6686_Simulator`](TEF6686_Simulator/README.md) | Runs the firmware on a Mac with a simulated tuner, for testing without hardware |
 
 **Contents:** [Read this first](#read-this-first) · [Wiring](#wiring) · [Flashing](#flashing-with-the-arduino-ide) · [First use](#first-use) · [Crystal and D15](#the-crystal-and-d15) · [Troubleshooting](#troubleshooting) · [Disclaimer](#disclaimer)
 

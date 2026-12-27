@@ -1,35 +1,35 @@
 # TEF6686 Simulator
 
-Draait de **echte firmware** uit `../Arduino/TEF6686_ESP32` (de headless-variant) op je Mac, zonder ESP32 en zonder TEF. De ESP32 wordt nagebootst door QEMU. Alleen de tuner is nep: `lib/Wire` vervangt de I²C-bus door een nagebootste TEF6686 met verzonnen zenders.
+Runs the **real firmware** from `../Arduino/TEF6686_ESP32` (the headless version) on your Mac, without an ESP32 and without a TEF. QEMU emulates the ESP32. Only the tuner is fake: `lib/Wire` replaces the I²C bus with a simulated TEF6686 with made-up stations.
 
     XDR-GTK ──┐
-              ├─ server.mjs ─ "USB-poort" ─ firmware in QEMU ─ nagebootste TEF6686
-    webpagina ┘
+              ├─ server.mjs ─ "USB port" ─ firmware in QEMU ─ simulated TEF6686
+    web page ─┘
 
-## Gebruik
+## Usage
 
-    python3 setup.py     # eenmalig, en opnieuw na een wijziging in de firmware of de zenders
-    node server.mjs      # stoppen met Ctrl+C
+    python3 setup.py     # once, and again after changing the firmware or the stations
+    node server.mjs      # stop with Ctrl+C
 
-- **Virtueel display:** http://localhost:8686
-- **XDR-GTK:** kies verbinden via netwerk (TCP/IP), host `localhost`, poort `7373`, wachtwoord `password`
+- **Virtual display:** http://localhost:8686 (the page is in Dutch)
+- **XDR-GTK:** choose to connect over the network (TCP/IP), host `localhost`, port `7373`, password `password`
 
-Beide kunnen tegelijk verbonden zijn. Alles luistert alleen op deze computer. Nodig: een Mac met Apple-chip, Python 3.12+, Node 20.11+ en via Homebrew `sdl2`, `pixman`, `glib` en `gettext`. De rest komt in `.tools` in deze map.
+Both can be connected at the same time. Everything listens on this computer only. Required: a Mac with an Apple chip, Python 3.12+, Node 20.11+ and, via Homebrew, `sdl2`, `pixman`, `glib` and `gettext`. The rest goes into `.tools` in this folder.
 
-`setup.py` maakt ook het geheugen van de ESP32 (`flash.bin`) opnieuw aan; bewaarde instellingen gaan dan terug naar de standaard.
+`setup.py` also recreates the ESP32's memory (`flash.bin`); saved settings then return to their defaults.
 
-## Echte tuner
-De webpagina werkt ook met een echte tuner met de `headless`-firmware: open hem in Chrome of Edge en kies *Echte tuner via USB*. `public/index.html` (met `display-assets.js` ernaast) kan daarvoor ook los geopend worden, zonder de server. Eén programma tegelijk kan de USB-poort gebruiken, dus sluit XDR-GTK dan eerst.
+## Real tuner
+The web page also works with a real tuner running the `headless` firmware: open it in Chrome or Edge and choose *Echte tuner via USB* (real tuner over USB). You can also open `public/index.html` (with `display-assets.js` next to it) on its own for this, without the server. Only one program at a time can use the USB port, so close XDR-GTK first.
 
-## Zenders aanpassen
-Zie `lib/Wire/stations.h`, daarna `python3 setup.py`.
+## Changing the stations
+See `lib/Wire/stations.h`, then run `python3 setup.py`.
 
-## Wat niet echt is
-- Er is geen geluid. Volume, filters en dergelijke worden aangenomen, maar hebben geen hoorbaar effect.
-- Signaalsterkte, ruis en RDS-fouten zijn bedacht. Goed om de bediening en de software te testen, niet om ontvangst te beoordelen.
-- Wifi van de ESP32 wordt niet nagebootst. Het scherm en de knoppen werken via de Qt-app (`../TEF6686_Qt`). Het display in de browser tekent het hoofdscherm na uit de gegevens op de USB-poort, met de lettertypes, pictogrammen en kleuren uit de firmware (`tools/make_assets.py`). Menu's en andere schermen zitten er daar niet in.
+## What is not real
+- There is no sound. Volume, filters and the like are accepted but have no audible effect.
+- Signal strength, noise and RDS errors are made up. Good for testing the controls and the software, not for judging reception.
+- The ESP32's Wi-Fi is not simulated. The screen and buttons work through the Qt app (`../TEF6686_Qt`). The display in the browser redraws the main screen from the data on the USB port, with the firmware's fonts, icons and colours (`tools/make_assets.py`). It does not include menus and other screens.
 
-## Testen
+## Testing
 
-    node test.mjs           # het protocol
-    node test-scherm.mjs    # het scherm, de menu's en de knoppen; kan tegelijk
+    node test.mjs           # the protocol
+    node test-scherm.mjs    # the screen, the menus and the buttons; can run at the same time
